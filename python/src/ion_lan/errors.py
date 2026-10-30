@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Tuple
+from typing import Any, Iterable, Optional, Tuple
 
 
 class IonLanError(Exception):
@@ -35,6 +35,9 @@ class NoDataError(IonLanError):
 class DeviceError(IonLanError):
     """The device reported an error, sent an answer this library can't read,
     or isn't the kind of device the client is for."""
+
+    # Private: the error code and message in the device's answer, when it sent them.
+    _reported: Tuple[Optional[str], Optional[str]] = (None, None)
 
 
 class ChannelError(IonLanError, ValueError):

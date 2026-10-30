@@ -46,6 +46,16 @@ def read_record(log: str, index: int) -> Request:
     return ("POST", "/api/readFile", {"fn": log, "index": index, "addr": 1})
 
 
+def record_fault(error: Any) -> Optional[str]:
+    """What a device error on read_record() means: "damaged" when the record failed its
+    checksum (reading it again won't help), "unanswered" when the relay's measuring chip,
+    which keeps the logs, didn't answer (try again later), None for anything else."""
+    code, message = getattr(error, "_reported", (None, None))
+    if code != "ERROR":
+        return None
+    return "damaged" if message == "DATA ERROR" else "unanswered"
+
+
 def manual_modes(answer: Any) -> List[Optional[bool]]:
     """The modes in the answer to set_modes(): True for manual, False for timetable, None if unclear."""
     values = answer.get("relayMode") if isinstance(answer, Mapping) else None

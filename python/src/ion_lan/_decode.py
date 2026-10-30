@@ -132,8 +132,11 @@ def parse_answer(status: int, body: bytes, path: str = "the request") -> Any:
     if status in (404, 405):
         raise DeviceError(f"The device doesn't support {path}. Its firmware may not match this library.")
     message = error.get("message") if isinstance(error, dict) else None
-    detail = f": {message}" if isinstance(message, str) and message else f" (HTTP status {status})"
-    raise DeviceError(f"The device answered {path} with an error{detail}.")
+    message = message if isinstance(message, str) and message else None
+    detail = f": {message}" if message else f" (HTTP status {status})"
+    failure = DeviceError(f"The device answered {path} with an error{detail}.")
+    failure._reported = (code if isinstance(code, str) else None, message)
+    raise failure
 
 
 def _text(data: Mapping[str, Any], key: str) -> str:

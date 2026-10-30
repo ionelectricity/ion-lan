@@ -196,6 +196,8 @@ class RelayDevice(Device):
         self.log_sizes = {SYSTEM_LOG: SYSTEM_LOG_SIZE, PQ_LOG: PQ_LOG_SIZE}
         self.file_reader = threading.Lock()  # the device reads one log record at a time
         self.file_read_time = 0.05
+        self.damaged: set = set()  # (log, index) of records that fail their checksum
+        self.unanswered = 0  # the next n record reads fail as if the measuring chip didn't answer
         self.commands: List[Dict[str, Any]] = []  # relay commands received, for tests
         self._live: Dict[str, Any] = {}
         self._live_slot: Optional[int] = None
@@ -401,6 +403,11 @@ class RelayDevice(Device):
                 oldest = max(0, len(records) - self.log_sizes[name])
                 if not isinstance(index, int) or not oldest <= index < len(records):
                     return no_data()
+                if (name, index) in self.damaged:  # what the device says when a record fails its checksum
+                    return 500, {"error": {"code": "ERROR", "message": "DATA ERROR"}}
+                if self.unanswered > 0:  # ... and when its measuring chip doesn't answer in time
+                    self.unanswered -= 1
+                    return 500, {"error": {"code": "ERROR", "message": "ERROR"}}
                 key = "logevents" if name == SYSTEM_LOG else "logevepqi"
                 return 200, {key: records[index]}
         finally:
@@ -456,9 +463,18 @@ class RelayDevice(Device):
         lists: a locked channel never follows its target, like a tripped
         relay); timetable ({channel: on}); pq_event (an event or a list);
         pq_burst (n random events); system_event (a type or a list);
+        damage ([{"log": "EVENTS", "index": 3}]: those records fail their
+        checksum); unanswered (the next n record reads fail as if the
+        measuring chip didn't answer); log_sizes ({log: records kept});
         passcode; data_state; apply_delay; file_read_time; clear_commands."""
         super().control(actions)
         with self.lock:
+            if "unanswered" in actions:
+                self.unanswered = int(actions["unanswered"])
+            for record in actions.get("damage", []):
+                self.damaged.add((str(record["log"]), int(record["index"])))
+            for log, size in actions.get("log_sizes", {}).items():
+                self.log_sizes[str(log)] = int(size)
             for ch in actions.get("lock", []):
                 self.locked[int(ch) - 1] = True
             for ch in actions.get("unlock", []):

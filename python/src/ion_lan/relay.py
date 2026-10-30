@@ -3,20 +3,36 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
-from typing import Any, Dict, Mapping, Optional, Tuple, Union
+from datetime import datetime
+from typing import Any, AsyncIterator, Dict, List, Mapping, Optional, Tuple, Union
 
 from . import _decode, _v1
+from ._polling import TRANSIENT, Outage, Schedule, check_interval
+from ._polling import log as _log
 from ._transport import DEFAULT_TIMEOUT, CertSource, Transport
-from .errors import ChannelError, CommandTimeoutError, DeviceError, TimetableModeError
-from .models import RelayInfo, RelayMode, RelayReading, RelayVariant
+from .errors import (
+    ChannelError,
+    CommandTimeoutError,
+    DeviceBusyError,
+    DeviceError,
+    NoDataError,
+    TimetableModeError,
+)
+from .models import EventCursor, RelayEvent, RelayInfo, RelayMode, RelayReading, RelayVariant
 
 __all__ = ["AsyncSmartRelay"]
 
 CHANNELS = (1, 2, 3, 4)
 COMMAND_TIMEOUT = 10.0  # seconds a switch command may take before CommandTimeoutError
 MODE_CHANGE_GAP = 3.0  # seconds the relay needs between a mode change and a switch command
+MIN_INTERVAL = 3.0  # seconds: the relay refreshes its measurements every 3 s
 _CONFIRM_INTERVAL = 1.0  # seconds between readings while waiting for relays to move
+_EVENT_BATCH = 16  # records read ahead from each log
+_LOGS = (_v1.SYSTEM_LOG, _v1.POWER_QUALITY_LOG)
+_LOG_NAMES = {_v1.SYSTEM_LOG: "system event log", _v1.POWER_QUALITY_LOG: "power-quality log"}
+_WHY_3S = "the relay refreshes its data every 3 s"
 
 
 def _channels(channels: Tuple[Any, ...], variant: RelayVariant) -> Tuple[int, ...]:
@@ -90,6 +106,8 @@ class AsyncSmartRelay:
         self._command_lock: Optional[asyncio.Lock] = None
         self._confirm_interval = _CONFIRM_INTERVAL
         self._mode_change_gap = MODE_CHANGE_GAP
+        self._min_interval = MIN_INTERVAL
+        self._record_retry_delay = 0.2  # seconds before trying an unreadable event record again
 
     @property
     def host(self) -> str:
@@ -254,3 +272,170 @@ class AsyncSmartRelay:
                     pending,
                 )
             await asyncio.sleep(self._confirm_interval)
+
+    def watch(self, interval: float = MIN_INTERVAL, *, retry: bool = True) -> AsyncIterator[RelayReading]:
+        """Yield a reading every `interval` seconds, for as long as the loop runs::
+
+            async for reading in relay.watch(interval=5):
+                print(reading.time, reading.active_power)
+
+        A reading the relay hasn't refreshed yet isn't yielded twice, unless it
+        is stale: then it comes every time, so a stuck measurement shows. When
+        the relay can't be reached or is busy, watch() logs a warning and tries
+        again every `interval` seconds. Errors that waiting won't fix, such as
+        a wrong passcode, are raised.
+
+        Args:
+            interval: Seconds between readings, at least 3: the relay refreshes
+                its measurements every 3 seconds.
+            retry: False raises connection and busy errors instead of trying again.
+        """
+        return self._watch(check_interval(interval, self._min_interval, _WHY_3S), retry)
+
+    async def _watch(self, interval: float, retry: bool) -> AsyncIterator[RelayReading]:
+        outage, schedule = Outage(self.host, "readings"), Schedule(interval)
+        last: Optional[datetime] = None
+        while True:
+            try:
+                reading = await self.read()
+            except TRANSIENT as exc:
+                if not retry:
+                    raise
+                outage.failed(exc, interval)
+            else:
+                outage.recovered()
+                if reading.time != last or reading.stale:
+                    last = reading.time
+                    yield reading
+            await schedule.wait()
+
+    def events(
+        self, start: Optional[EventCursor] = None, interval: float = MIN_INTERVAL, *, retry: bool = True
+    ) -> AsyncIterator[RelayEvent]:
+        """Yield the relay's events as they happen: relays switching (RelayChanged),
+        voltage events (PowerQualityEvent), and power-ups and clock changes (DeviceEvent)::
+
+            async for event in relay.events():
+                if isinstance(event, RelayChanged):
+                    for change in event.changes:
+                        print(event.time, "channel", change.channel, "on" if change.on else "off")
+
+        The relay logs every event, so none is lost between polls, and they come
+        in the order the relay logged them. Each event carries a cursor. Save the
+        last one and pass it back as `start` after a restart to carry on where
+        you stopped. A record the relay can't read (overwritten before it was
+        read, or damaged) is skipped with a logged warning.
+
+        Args:
+            start: Where to begin. None (the default): with the events that
+                happen from now on. An event's cursor: right after that event.
+                EventCursor(0, 0): with the oldest events the relay still keeps
+                (up to 4096 system events and 1024 power-quality events).
+            interval: Seconds between checks for new events, at least 3.
+            retry: False raises connection and busy errors instead of trying again.
+        """
+        cursor = None if start is None else _as_cursor(start)
+        return self._events(cursor, check_interval(interval, self._min_interval, _WHY_3S), retry)
+
+    async def _events(
+        self, start: Optional[EventCursor], interval: float, retry: bool
+    ) -> AsyncIterator[RelayEvent]:
+        outage, schedule = Outage(self.host, "events"), Schedule(interval)
+        position: Optional[Dict[str, int]] = None if start is None else dict(zip(_LOGS, start))
+        while True:
+            try:
+                counts = _v1.record_counts(await self._request(_v1.INFO_PAGE))
+                if position is None:
+                    position = dict(counts)  # begin at the end of each log: events from now on
+                for log in _LOGS:
+                    position[log] = _resume_point(self.host, log, position[log], counts[log])
+                ahead = dict(position)  # the next record to read from each log
+                queued: Dict[str, List[Tuple[int, RelayEvent]]] = {log: [] for log in _LOGS}
+                while True:
+                    for log in _LOGS:  # keep the next record of every log at hand, to merge them by time
+                        while not queued[log] and ahead[log] < counts[log]:  # past unreadable records
+                            ahead[log], queued[log] = await self._read_batch(log, ahead[log], counts[log])
+                    ready = [log for log in _LOGS if queued[log]]
+                    if not ready:
+                        break
+                    _, _, log = min((queued[name][0][1].time, i, name) for i, name in enumerate(ready))
+                    _, event = queued[log].pop(0)
+                    for name in _LOGS:  # the next record not yet yielded, in each log
+                        position[name] = queued[name][0][0] if queued[name] else ahead[name]
+                    yield dataclasses.replace(event, cursor=EventCursor(*(position[name] for name in _LOGS)))
+                position.update(ahead)  # past any records that were skipped at the end
+            except TRANSIENT as exc:
+                if not retry:
+                    raise
+                outage.failed(exc, interval)
+            else:
+                outage.recovered()
+            await schedule.wait()
+
+    async def _read_batch(self, log: str, first: int, end: int) -> Tuple[int, List[Tuple[int, RelayEvent]]]:
+        """Up to _EVENT_BATCH records of a log from index `first`: the next index, and the events read."""
+        index, found = first, []
+        while index < end and index < first + _EVENT_BATCH:
+            event = await self._read_record(log, index)
+            if event is not None:
+                found.append((index, event))
+            index += 1
+        return index, found
+
+    async def _read_record(self, log: str, index: int) -> Optional[RelayEvent]:
+        """One record, tried three times. None when the record itself can't be read
+        (overwritten meanwhile, or damaged), so the stream skips it instead of stopping
+        there for good. A relay that can't read its logs at all just now raises
+        DeviceBusyError, so the stream tries again later from the same record."""
+        name = _LOG_NAMES[log]
+        problem: Optional[Exception] = None
+        for attempt in range(3):
+            if attempt:
+                await asyncio.sleep(self._record_retry_delay * attempt)
+            try:
+                answer = await self._request(_v1.read_record(log, index))
+            except NoDataError as exc:
+                problem = exc
+                continue
+            except DeviceError as exc:
+                if _v1.record_fault(exc) is None:
+                    raise  # such as a firmware without this request: waiting won't help
+                problem = exc
+                continue
+            try:
+                return _decode.relay_event(log, answer)
+            except DeviceError as exc:  # the same record decodes the same way: no point reading it again
+                problem = exc
+                break
+        if isinstance(problem, DeviceError) and _v1.record_fault(problem) == "unanswered":
+            message = f"The relay couldn't read record {index} of its {name} just now."
+            raise DeviceBusyError(message) from problem
+        skipped = "%s: skipped record %d of the %s, which can't be read: %s"
+        _log.warning(skipped, self.host, index, name, problem)
+        return None
+
+
+def _as_cursor(start: Any) -> EventCursor:
+    values = tuple(start) if isinstance(start, tuple) else ()
+    whole = all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in values)
+    if len(values) != 2 or not whole:
+        raise ValueError(f"start must be an EventCursor, such as an earlier event's cursor, not {start!r}.")
+    return EventCursor(*values)
+
+
+def _resume_point(host: str, log: str, position: int, count: int) -> int:
+    """Where to read a log from: `position`, unless those records are gone or the log is shorter."""
+    oldest = max(0, count - _v1.LOG_SIZE[log])  # the logs are circular: older records are overwritten
+    name = _LOG_NAMES[log]
+    if position > count:
+        _log.warning(
+            "%s: the %s has %d records, fewer than the cursor expects (%d): the relay may have been "
+            "reset or replaced. Reading it from its oldest record.", host, name, count, position,
+        )
+        return oldest
+    if position < oldest:
+        if position > 0:  # 0 asks for everything the relay keeps, so nothing is lost
+            lost = oldest - position
+            _log.warning("%s: %d records of the %s were overwritten before they were read.", host, lost, name)
+        return oldest
+    return position

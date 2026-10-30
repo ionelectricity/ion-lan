@@ -1,0 +1,7 @@
+# Lint settings for the repository's test tooling (simulator/). The Python
+# package has its own, stricter settings in python/pyproject.toml.
+line-length = 150
+target-version = "py39"
+
+[lint]
+select = ["E", "F", "W", "B"]
