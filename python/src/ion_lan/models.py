@@ -361,13 +361,14 @@ class HANblueInfo(_Model):
     Attributes:
         device_id: The device's ID in the iON cloud (usually its MAC address).
         cloud_connected: Whether it is connected to the iON cloud right now.
-        publish_interval: Seconds between readings sent to the cloud, or None
-            if it doesn't send any.
+        read_interval: Seconds between meter readings. The HANblue reads the
+            meter this often, and sends each reading to the cloud when connected.
+            None if it didn't say.
     """
 
     device_id: str
     cloud_connected: bool
-    publish_interval: Optional[float]
+    read_interval: Optional[float]
 
 
 @dataclass(frozen=True)

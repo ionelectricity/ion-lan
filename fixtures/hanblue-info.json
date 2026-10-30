@@ -1,14 +1,19 @@
 {
   "cases": [
     {
-      "name": "linked to the cloud",
+      "name": "linked to the cloud, reading the meter every minute",
       "cloud_status": {"thing_name": "a4cf12b8e3f0", "publish_frequency": 60, "mqtt_connected": true},
-      "expected": {"device_id": "a4cf12b8e3f0", "cloud_connected": true, "publish_interval": 60.0}
+      "expected": {"device_id": "a4cf12b8e3f0", "cloud_connected": true, "read_interval": 60.0}
     },
     {
-      "name": "cloud link down, publishing off",
-      "cloud_status": {"thing_name": "a4cf12b8e3f0", "publish_frequency": 0, "mqtt_connected": false},
-      "expected": {"device_id": "a4cf12b8e3f0", "cloud_connected": false, "publish_interval": null}
+      "name": "cloud link down, reading every 10 seconds",
+      "cloud_status": {"thing_name": "a4cf12b8e3f0", "publish_frequency": 10, "mqtt_connected": false},
+      "expected": {"device_id": "a4cf12b8e3f0", "cloud_connected": false, "read_interval": 10.0}
+    },
+    {
+      "name": "no interval reported",
+      "cloud_status": {"thing_name": "a4cf12b8e3f0", "mqtt_connected": false},
+      "expected": {"device_id": "a4cf12b8e3f0", "cloud_connected": false, "read_interval": null}
     }
   ]
 }

@@ -312,11 +312,11 @@ def hanblue_info(cloud_status: Any) -> HANblueInfo:
     """The HANblue's identity and cloud link, from its cloud-status answer."""
     if not isinstance(cloud_status, Mapping):
         raise DeviceError("The device's cloud status is not an object.")
-    interval = cloud_status.get("publish_frequency")
+    interval = cloud_status.get("publish_frequency")  # seconds between meter reads, at least 10
     return HANblueInfo(
         device_id=_text(cloud_status, "thing_name"),
         cloud_connected=cloud_status.get("mqtt_connected") is True,
-        publish_interval=float(interval) if _is_number(interval) and interval > 0 else None,
+        read_interval=float(interval) if _is_number(interval) and interval > 0 else None,
     )
 
 

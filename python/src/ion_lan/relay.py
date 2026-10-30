@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, AsyncIterator, Dict, List, Mapping, Optional, Tuple, Union
 
 from . import _decode, _v1
+from ._client import AsyncClient
 from ._polling import TRANSIENT, Outage, Schedule, check_interval
 from ._polling import log as _log
 from ._transport import DEFAULT_TIMEOUT, CertSource, Transport
@@ -53,7 +54,7 @@ def _names(channels: Tuple[int, ...]) -> str:
     return f"Channel{plural} " + ", ".join(str(c) for c in channels)
 
 
-class AsyncSmartRelay:
+class AsyncSmartRelay(AsyncClient):
     """An iON Smart Relay on the local network, for asyncio code.
 
     ::
@@ -96,9 +97,11 @@ class AsyncSmartRelay:
         client_key: Optional[CertSource] = None,
         timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
-        self._transport = Transport(
-            host, port=port, https=https, passcode=passcode, ca_cert=ca_cert, verify=verify,
-            client_cert=client_cert, client_key=client_key, timeout=timeout,
+        super().__init__(
+            Transport(
+                host, port=port, https=https, passcode=passcode, ca_cert=ca_cert, verify=verify,
+                client_cert=client_cert, client_key=client_key, timeout=timeout,
+            )
         )
         self._variant: Optional[RelayVariant] = None
         self._mode_changed_at: Optional[float] = None  # time.monotonic() of the last mode change
@@ -108,33 +111,6 @@ class AsyncSmartRelay:
         self._mode_change_gap = MODE_CHANGE_GAP
         self._min_interval = MIN_INTERVAL
         self._record_retry_delay = 0.2  # seconds before trying an unreadable event record again
-
-    @property
-    def host(self) -> str:
-        """The relay's address, as given."""
-        return self._transport.host
-
-    @property
-    def url(self) -> str:
-        """The relay's base URL, once the first request has found out the scheme."""
-        return self._transport.url
-
-    def __repr__(self) -> str:
-        return f"{type(self).__name__}({self.url!r})"
-
-    async def __aenter__(self) -> "AsyncSmartRelay":
-        return self
-
-    async def __aexit__(self, *exc_info: Any) -> None:
-        await self.aclose()
-
-    async def aclose(self) -> None:
-        """Close the connection to the relay. The next request opens a new one."""
-        await self._transport.aclose()
-
-    async def _request(self, request: _v1.Request) -> Any:
-        method, path, body = request
-        return await self._transport.request(method, path, body)
 
     async def variant(self) -> RelayVariant:
         """Four single-phase channels or three-phase. Asked once, then remembered."""

@@ -18,6 +18,7 @@ from .errors import (
     TimetableModeError,
     TLSError,
 )
+from .hanblue import AsyncHANblue
 from .models import (
     ChannelReading,
     DeviceEvent,
@@ -41,6 +42,7 @@ from .models import (
 from .relay import AsyncSmartRelay
 
 __all__ = [
+    "AsyncHANblue",
     "AsyncSmartRelay",
     "AuthenticationError",
     "ChannelError",
