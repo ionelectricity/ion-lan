@@ -1,0 +1,98 @@
+{
+  "cases": [
+    {
+      "name": "three-phase meter, every field",
+      "snapshot": {
+        "time": 1793383500,
+        "dcp": {"onOff": true},
+        "total": {"activePower": 3802000, "apparentPower": 4117500, "reactivePower": 1580696, "activeCurrent": 17800, "powerFactor": 9230, "cumulativeEnergyImported": 4339000000, "cumulativeEnergyExported": 15000000, "reactiveEnergyImported": 310125000, "reactiveEnergyExported": 95000000},
+        "phases": {
+          "l1": {"voltage": 230100, "activeCurrent": 6100, "activePower": 1305000},
+          "l2": {"voltage": 232700, "activeCurrent": 5900, "activePower": 1276000},
+          "l3": {"voltage": 231200, "activeCurrent": 5800, "activePower": 1221000}
+        },
+        "tariffs": {
+          "activeTariff": 2,
+          "t1": {"imported": 2481000000, "exported": 12000000},
+          "t2": {"imported": 1203000000, "exported": 3000000},
+          "t3": {"imported": 655000000, "exported": 0},
+          "t4": {"imported": 0, "exported": 0},
+          "t5": {"imported": 0, "exported": 0},
+          "t6": {"imported": 0, "exported": 0}
+        }
+      },
+      "expected": {
+        "time": "2026-10-30T18:05:00.000Z",
+        "supply_on": true,
+        "active_power": 3802.0, "reactive_power": 1580.696, "apparent_power": 4117.5, "current": 17.8, "power_factor": 0.923,
+        "frequency": null, "neutral_current": null,
+        "energy_imported": 4339000.0, "energy_exported": 15000.0, "reactive_energy_imported": 310125.0, "reactive_energy_exported": 95000.0,
+        "phases": [
+          {"phase": 1, "voltage": 230.1, "current": 6.1, "active_power": 1305.0},
+          {"phase": 2, "voltage": 232.7, "current": 5.9, "active_power": 1276.0},
+          {"phase": 3, "voltage": 231.2, "current": 5.8, "active_power": 1221.0}
+        ],
+        "active_tariff": 2,
+        "tariffs": [
+          {"tariff": 1, "energy_imported": 2481000.0, "energy_exported": 12000.0},
+          {"tariff": 2, "energy_imported": 1203000.0, "energy_exported": 3000.0},
+          {"tariff": 3, "energy_imported": 655000.0, "energy_exported": 0.0},
+          {"tariff": 4, "energy_imported": 0.0, "energy_exported": 0.0},
+          {"tariff": 5, "energy_imported": 0.0, "energy_exported": 0.0},
+          {"tariff": 6, "energy_imported": 0.0, "energy_exported": 0.0}
+        ]
+      }
+    },
+    {
+      "name": "single-phase meter exporting, fields the meter does not report left out",
+      "snapshot": {
+        "time": 1793383560,
+        "total": {"activePower": -1450000, "activeCurrent": 6300, "powerFactor": 9990, "cumulativeEnergyImported": 812000000, "cumulativeEnergyExported": 97340000},
+        "phases": {"l1": {"voltage": 236400, "activeCurrent": 6300, "activePower": -1450000}},
+        "tariffs": {"t1": {"imported": 512000000, "exported": 97340000}, "t2": {"imported": 300000000}}
+      },
+      "expected": {
+        "time": "2026-10-30T18:06:00.000Z",
+        "supply_on": null,
+        "active_power": -1450.0, "reactive_power": null, "apparent_power": null, "current": 6.3, "power_factor": 0.999,
+        "frequency": null, "neutral_current": null,
+        "energy_imported": 812000.0, "energy_exported": 97340.0, "reactive_energy_imported": null, "reactive_energy_exported": null,
+        "phases": [{"phase": 1, "voltage": 236.4, "current": 6.3, "active_power": -1450.0}],
+        "active_tariff": null,
+        "tariffs": [
+          {"tariff": 1, "energy_imported": 512000.0, "energy_exported": 97340.0},
+          {"tariff": 2, "energy_imported": 300000.0, "energy_exported": null}
+        ]
+      }
+    },
+    {
+      "name": "fields from Matter's full list that this firmware does not send yet",
+      "snapshot": {
+        "time": 1793383620,
+        "dcp": {"onOff": false},
+        "total": {"activePower": 0, "frequency": 49998, "neutralCurrent": 120, "cumulativeEnergyImported": 1000},
+        "phases": {"l2": {"voltage": 0, "activeCurrent": 0, "activePower": 0}}
+      },
+      "expected": {
+        "time": "2026-10-30T18:07:00.000Z",
+        "supply_on": false,
+        "active_power": 0.0, "reactive_power": null, "apparent_power": null, "current": null, "power_factor": null,
+        "frequency": 49.998, "neutral_current": 0.12,
+        "energy_imported": 1.0, "energy_exported": null, "reactive_energy_imported": null, "reactive_energy_exported": null,
+        "phases": [{"phase": 2, "voltage": 0.0, "current": 0.0, "active_power": 0.0}],
+        "active_tariff": null,
+        "tariffs": []
+      }
+    },
+    {
+      "name": "no meter data yet",
+      "snapshot": {},
+      "expected_error": "NoDataError"
+    },
+    {
+      "name": "only a clock, no meter data",
+      "snapshot": {"time": 1793383620, "tariffs": {}},
+      "expected_error": "NoDataError"
+    }
+  ]
+}

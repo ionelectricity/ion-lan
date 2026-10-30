@@ -1,0 +1,91 @@
+{
+  "cases": [
+    {
+      "name": "four single-phase channels: a load, an inverter exporting, two relays off",
+      "variant": "four_single_phase",
+      "page": {
+        "vrms_pe": 0.52,
+        "m_data": [
+          {"time": 1793383521000, "eap": 125310, "eam": 0, "freq": 49.987, "vrms": 231.42, "irms": 4.215, "pactive": 925, "papparent": 975, "pfactor": 0.949, "pap": 925, "pam": 0, "phase": 0.0, "vsgh1": 231.4, "vsgh2n": 4.63, "vthds": 0.024, "isgh1": 4.21, "isgh2n": 0.42, "ithds": 0.118, "flag": 0, "relay": 9, "vh1_real": 231.4, "vh1_imag": 0.0, "ih1_real": 4.21, "ih1_imag": 0.0},
+          {"time": 1793383521000, "eap": 0, "eam": 64218, "freq": 49.987, "vrms": 231.05, "irms": 6.112, "pactive": -1398, "papparent": 1412, "pfactor": -0.99, "pap": 0, "pam": 1398, "phase": 0.0, "vsgh1": 231.0, "vsgh2n": 4.62, "vthds": 0.026, "isgh1": 6.1, "isgh2n": 0.61, "ithds": 0.041, "flag": 0, "relay": 9, "vh1_real": 231.0, "vh1_imag": 0.0, "ih1_real": 6.1, "ih1_imag": 0.0},
+          {"time": 1793383521000, "eap": 830511, "eam": 0, "freq": 49.988, "vrms": 230.88, "irms": 0.0, "pactive": 0, "papparent": 0, "pfactor": 0.0, "pap": 0, "pam": 0, "phase": 0.0, "vsgh1": 230.9, "vsgh2n": 4.6, "vthds": 0.025, "isgh1": 0.0, "isgh2n": 0.0, "ithds": 0.0, "flag": 0, "relay": 8, "vh1_real": 230.9, "vh1_imag": 0.0, "ih1_real": 0.0, "ih1_imag": 0.0},
+          {"time": 1793383521000, "eap": 4207, "eam": 0, "freq": 49.987, "vrms": 231.2, "irms": 0.0, "pactive": 0, "papparent": 0, "pfactor": 0.0, "pap": 0, "pam": 0, "phase": 0.0, "vsgh1": 231.2, "vsgh2n": 4.62, "vthds": 0.027, "isgh1": 0.0, "isgh2n": 0.0, "ithds": 0.0, "flag": 0, "relay": 8, "vh1_real": 231.2, "vh1_imag": 0.0, "ih1_real": 0.0, "ih1_imag": 0.0}
+        ],
+        "_meta": {"dataState": "fresh", "relayManualState": [0, 1, 0, 1], "fwStatus": "FW_IDLE", "fwCurrentRecordNumber": 0, "fwTotalRecords": 0, "fwVersion": "1.4.2"}
+      },
+      "expected": {
+        "time": "2026-10-30T18:05:21.000Z",
+        "variant": "four_single_phase",
+        "stale": false,
+        "channels": [
+          {"channel": 1, "relay_on": true, "mode": "timetable", "voltage": 231.42, "current": 4.215, "active_power": 925, "apparent_power": 975, "power_factor": 0.949, "frequency": 49.987, "energy_imported": 125310, "energy_exported": 0, "voltage_thd": 0.024, "current_thd": 0.118},
+          {"channel": 2, "relay_on": true, "mode": "manual", "voltage": 231.05, "current": 6.112, "active_power": -1398, "apparent_power": 1412, "power_factor": -0.99, "frequency": 49.987, "energy_imported": 0, "energy_exported": 64218, "voltage_thd": 0.026, "current_thd": 0.041},
+          {"channel": 3, "relay_on": false, "mode": "timetable", "voltage": 230.88, "current": 0.0, "active_power": 0, "apparent_power": 0, "power_factor": 0.0, "frequency": 49.988, "energy_imported": 830511, "energy_exported": 0, "voltage_thd": 0.025, "current_thd": 0.0},
+          {"channel": 4, "relay_on": false, "mode": "manual", "voltage": 231.2, "current": 0.0, "active_power": 0, "apparent_power": 0, "power_factor": 0.0, "frequency": 49.987, "energy_imported": 4207, "energy_exported": 0, "voltage_thd": 0.027, "current_thd": 0.0}
+        ],
+        "active_power": -473,
+        "energy_imported": 960028,
+        "energy_exported": 64218,
+        "neutral_current": null
+      }
+    },
+    {
+      "name": "three-phase: totals over L1-L3, channel 4 is the neutral",
+      "variant": "three_phase",
+      "page": {
+        "vrms_pe": 0.48,
+        "m_data": [
+          {"time": 1793383524000, "eap": 2104550, "eam": 0, "freq": 50.012, "vrms": 229.8, "irms": 5.104, "pactive": 1114, "papparent": 1173, "pfactor": 0.95, "pap": 1114, "pam": 0, "phase": 0.0, "vsgh1": 229.8, "vsgh2n": 4.6, "vthds": 0.031, "isgh1": 5.1, "isgh2n": 0.51, "ithds": 0.087, "flag": 0, "relay": 9, "vh1_real": 229.8, "vh1_imag": 0.0, "ih1_real": 5.1, "ih1_imag": 0.0},
+          {"time": 1793383524000, "eap": 1988021, "eam": 0, "freq": 50.012, "vrms": 230.6, "irms": 4.877, "pactive": 1068, "papparent": 1125, "pfactor": 0.949, "pap": 1068, "pam": 0, "phase": 0.0, "vsgh1": 230.6, "vsgh2n": 4.61, "vthds": 0.029, "isgh1": 4.87, "isgh2n": 0.49, "ithds": 0.091, "flag": 0, "relay": 9, "vh1_real": 230.6, "vh1_imag": 0.0, "ih1_real": 4.87, "ih1_imag": 0.0},
+          {"time": 1793383524000, "eap": 2230478, "eam": 0, "freq": 50.012, "vrms": 231.1, "irms": 5.391, "pactive": 1196, "papparent": 1246, "pfactor": 0.96, "pap": 1196, "pam": 0, "phase": 0.0, "vsgh1": 231.1, "vsgh2n": 4.62, "vthds": 0.03, "isgh1": 5.39, "isgh2n": 0.54, "ithds": 0.079, "flag": 0, "relay": 9, "vh1_real": 231.1, "vh1_imag": 0.0, "ih1_real": 5.39, "ih1_imag": 0.0},
+          {"time": 1793383524000, "eap": 0, "eam": 0, "freq": 0.0, "vrms": 0.41, "irms": 0.512, "pactive": 0, "papparent": 0, "pfactor": 0.0, "pap": 0, "pam": 0, "phase": 0.0, "vsgh1": 0.41, "vsgh2n": 0.01, "vthds": 0.0, "isgh1": 0.51, "isgh2n": 0.05, "ithds": 0.0, "flag": 0, "relay": 9, "vh1_real": 0.41, "vh1_imag": 0.0, "ih1_real": 0.51, "ih1_imag": 0.0}
+        ],
+        "_meta": {"dataState": "ok", "relayManualState": [1, 1, 1, 1], "fwStatus": "FW_IDLE", "fwCurrentRecordNumber": 0, "fwTotalRecords": 0, "fwVersion": "1.3.9"}
+      },
+      "expected": {
+        "time": "2026-10-30T18:05:24.000Z",
+        "variant": "three_phase",
+        "stale": false,
+        "channels": [
+          {"channel": 1, "relay_on": true, "mode": "manual", "voltage": 229.8, "current": 5.104, "active_power": 1114, "apparent_power": 1173, "power_factor": 0.95, "frequency": 50.012, "energy_imported": 2104550, "energy_exported": 0, "voltage_thd": 0.031, "current_thd": 0.087},
+          {"channel": 2, "relay_on": true, "mode": "manual", "voltage": 230.6, "current": 4.877, "active_power": 1068, "apparent_power": 1125, "power_factor": 0.949, "frequency": 50.012, "energy_imported": 1988021, "energy_exported": 0, "voltage_thd": 0.029, "current_thd": 0.091},
+          {"channel": 3, "relay_on": true, "mode": "manual", "voltage": 231.1, "current": 5.391, "active_power": 1196, "apparent_power": 1246, "power_factor": 0.96, "frequency": 50.012, "energy_imported": 2230478, "energy_exported": 0, "voltage_thd": 0.03, "current_thd": 0.079},
+          {"channel": 4, "relay_on": true, "mode": "manual", "voltage": 0.41, "current": 0.512, "active_power": 0, "apparent_power": 0, "power_factor": 0.0, "frequency": 0.0, "energy_imported": 0, "energy_exported": 0, "voltage_thd": 0.0, "current_thd": 0.0}
+        ],
+        "active_power": 3378,
+        "energy_imported": 6323049,
+        "energy_exported": 0,
+        "neutral_current": 0.512
+      }
+    },
+    {
+      "name": "stale data, relays under the device's own threshold control, no mode list",
+      "variant": "four_single_phase",
+      "page": {
+        "vrms_pe": 0.5,
+        "m_data": [
+          {"time": 1793383200000, "eap": 1000, "eam": 0, "freq": 50.0, "vrms": 230.1, "irms": 1.02, "pactive": 221, "papparent": 235, "pfactor": 0.94, "pap": 221, "pam": 0, "phase": 0.0, "vsgh1": 230.1, "vsgh2n": 4.6, "vthds": 0.02, "isgh1": 1.02, "isgh2n": 0.1, "ithds": 0.1, "flag": 0, "relay": 1, "vh1_real": 230.1, "vh1_imag": 0.0, "ih1_real": 1.02, "ih1_imag": 0.0},
+          {"time": 1793383200000, "eap": 2000, "eam": 0, "freq": 50.0, "vrms": 230.1, "irms": 0.0, "pactive": 0, "papparent": 0, "pfactor": 0.0, "pap": 0, "pam": 0, "phase": 0.0, "vsgh1": 230.1, "vsgh2n": 4.6, "vthds": 0.02, "isgh1": 0.0, "isgh2n": 0.0, "ithds": 0.0, "flag": 0, "relay": 0, "vh1_real": 230.1, "vh1_imag": 0.0, "ih1_real": 0.0, "ih1_imag": 0.0},
+          {"time": 1793383200000, "eap": 3000, "eam": 0, "freq": 50.0, "vrms": 230.2, "irms": 0.5, "pactive": 110, "papparent": 115, "pfactor": 0.96, "pap": 110, "pam": 0, "phase": 0.0, "vsgh1": 230.2, "vsgh2n": 4.6, "vthds": 0.02, "isgh1": 0.5, "isgh2n": 0.05, "ithds": 0.05, "flag": 0, "relay": 9, "vh1_real": 230.2, "vh1_imag": 0.0, "ih1_real": 0.5, "ih1_imag": 0.0},
+          {"time": 1793383200000, "eap": 4000, "eam": 10, "freq": 50.0, "vrms": 230.2, "irms": 0.0, "pactive": 0, "papparent": 0, "pfactor": 0.0, "pap": 0, "pam": 0, "phase": 0.0, "vsgh1": 230.2, "vsgh2n": 4.6, "vthds": 0.02, "isgh1": 0.0, "isgh2n": 0.0, "ithds": 0.0, "flag": 0, "relay": 8, "vh1_real": 230.2, "vh1_imag": 0.0, "ih1_real": 0.0, "ih1_imag": 0.0}
+        ],
+        "_meta": {"dataState": "very_old", "fwStatus": "FW_IDLE", "fwVersion": "1.4.2"}
+      },
+      "expected": {
+        "time": "2026-10-30T18:00:00.000Z",
+        "variant": "four_single_phase",
+        "stale": true,
+        "channels": [
+          {"channel": 1, "relay_on": true, "mode": null, "voltage": 230.1, "current": 1.02, "active_power": 221, "apparent_power": 235, "power_factor": 0.94, "frequency": 50.0, "energy_imported": 1000, "energy_exported": 0, "voltage_thd": 0.02, "current_thd": 0.1},
+          {"channel": 2, "relay_on": false, "mode": null, "voltage": 230.1, "current": 0.0, "active_power": 0, "apparent_power": 0, "power_factor": 0.0, "frequency": 50.0, "energy_imported": 2000, "energy_exported": 0, "voltage_thd": 0.02, "current_thd": 0.0},
+          {"channel": 3, "relay_on": true, "mode": null, "voltage": 230.2, "current": 0.5, "active_power": 110, "apparent_power": 115, "power_factor": 0.96, "frequency": 50.0, "energy_imported": 3000, "energy_exported": 0, "voltage_thd": 0.02, "current_thd": 0.05},
+          {"channel": 4, "relay_on": false, "mode": null, "voltage": 230.2, "current": 0.0, "active_power": 0, "apparent_power": 0, "power_factor": 0.0, "frequency": 50.0, "energy_imported": 4000, "energy_exported": 10, "voltage_thd": 0.02, "current_thd": 0.0}
+        ],
+        "active_power": 331,
+        "energy_imported": 10000,
+        "energy_exported": 10,
+        "neutral_current": null
+      }
+    }
+  ]
+}

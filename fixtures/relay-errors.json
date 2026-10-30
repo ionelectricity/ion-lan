@@ -1,0 +1,15 @@
+{
+  "cases": [
+    {"name": "busy", "status": 500, "body": "{\"error\":{\"code\":\"BUSY\",\"message\":\"BUSY\"}}", "error": "DeviceBusyError"},
+    {"name": "no data", "status": 500, "body": "{\"error\":{\"code\":\"NO_DATA\",\"message\":\"NO DATA\"}}", "error": "NoDataError"},
+    {"name": "record failed its checksum", "status": 500, "body": "{\"error\":{\"code\":\"ERROR\",\"message\":\"DATA ERROR\"}}", "error": "DeviceError"},
+    {"name": "generic device error", "status": 500, "body": "{\"error\":{\"code\":\"ERROR\",\"message\":\"ERROR\"}}", "error": "DeviceError"},
+    {"name": "wrong or missing passcode", "status": 401, "body": "{\"error\":\"Unauthorized\"}", "error": "AuthenticationError"},
+    {"name": "route this firmware does not have", "status": 404, "body": "Nothing matches the given URI", "error": "DeviceError"},
+    {"name": "request the device could not handle", "status": 500, "body": "Internal Server Error", "error": "DeviceError"},
+    {"name": "method not allowed", "status": 405, "body": "Request method for this URI is not handled by server", "error": "DeviceError"},
+    {"name": "redirect: another kind of device", "status": 302, "body": "", "error": "DeviceError"},
+    {"name": "answer that is not JSON", "status": 200, "body": "{\"m_data\":[", "error": "DeviceError"},
+    {"name": "valid answer", "status": 200, "body": "{\"relayMode\":[0,1,0,0]}", "error": null}
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "cases": [
+    {
+      "name": "four single-phase channels, no passcode",
+      "device_info": {"deviceMode": "4F", "interfaces": ["eth", "wifi"], "authEnabled": false},
+      "page_info": {
+        "serial_number": "IR2600134",
+        "versao": "1.4.2",
+        "clock": "2026-10-30T18:05:22Z",
+        "index": [0, 0, 0, 0, 312, 41, 57, 131, 4410, 9120, 0, 0, 0, 0, 0, 0],
+        "_meta": {"dataState": "fresh", "relayManualState": [0, 1, 0, 0], "fwStatus": "FW_IDLE", "fwCurrentRecordNumber": 0, "fwTotalRecords": 0, "fwVersion": "1.4.2"}
+      },
+      "expected": {
+        "serial_number": "IR2600134",
+        "variant": "four_single_phase",
+        "firmware_version": "1.4.2",
+        "interfaces": ["ethernet", "wifi"],
+        "passcode_required": false,
+        "clock": "2026-10-30T18:05:22.000Z"
+      }
+    },
+    {
+      "name": "three-phase, passcode, Ethernet only, serial padded with spaces",
+      "device_info": {"deviceMode": "3F+N", "interfaces": ["eth"], "authEnabled": true},
+      "page_info": {
+        "serial_number": "IR260020 ",
+        "versao": "1.3.9",
+        "clock": "2026-10-30T18:05:22Z",
+        "index": [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0],
+        "_meta": {"dataState": "ok", "relayManualState": [1, 1, 1, 1], "fwStatus": "FW_IDLE", "fwCurrentRecordNumber": 0, "fwTotalRecords": 0, "fwVersion": "1.3.9"}
+      },
+      "expected": {
+        "serial_number": "IR260020",
+        "variant": "three_phase",
+        "firmware_version": "1.3.9",
+        "interfaces": ["ethernet"],
+        "passcode_required": true,
+        "clock": "2026-10-30T18:05:22.000Z"
+      }
+    }
+  ]
+}

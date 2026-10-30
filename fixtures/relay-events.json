@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "name": "all four relays switched off",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 130, "utc": 1782367081008, "type": "RELAYCHANGED", "state": 6, "newvalue": "0808080800000000", "oldvalue": "0909090900000000"}},
+      "expected": {"type": "relay_changed", "log": "system", "index": 130, "time": "2026-06-25T05:58:01.008Z", "before": [true, true, true, true], "after": [false, false, false, false], "changes": [{"channel": 1, "on": false}, {"channel": 2, "on": false}, {"channel": 3, "on": false}, {"channel": 4, "on": false}]}
+    },
+    {
+      "name": "one relay switched on",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 2, "utc": 1793383522765, "type": "RELAYCHANGED", "state": 0, "newvalue": "0909090800000000", "oldvalue": "0909080800000000"}},
+      "expected": {"type": "relay_changed", "log": "system", "index": 2, "time": "2026-10-30T18:05:22.765Z", "before": [true, true, false, false], "after": [true, true, true, false], "changes": [{"channel": 3, "on": true}]}
+    },
+    {
+      "name": "relay codes 0 and 1: the device's own threshold control",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 3, "utc": 1793383525000, "type": "RELAYCHANGED", "state": 0, "newvalue": "0100090800000000", "oldvalue": "0101090800000000"}},
+      "expected": {"type": "relay_changed", "log": "system", "index": 3, "time": "2026-10-30T18:05:25.000Z", "before": [true, true, true, false], "after": [true, false, true, false], "changes": [{"channel": 2, "on": false}]}
+    },
+    {
+      "name": "power up",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 129, "utc": 1782462610008, "type": "POWERUP", "state": 6, "newvalue": "58FA0C039F010000", "oldvalue": "07EA061A05081E0A"}},
+      "expected": {"type": "device_event", "log": "system", "index": 129, "time": "2026-06-26T08:30:10.008Z", "kind": "power_up", "raw_type": "POWERUP", "clock_before": "2026-06-26T08:30:10.000Z", "clock_after": "2026-06-26T08:30:10.008Z"}
+    },
+    {
+      "name": "clock set",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 17, "utc": 1782340544936, "type": "TIMECHANGED", "state": 6, "newvalue": "A869C6FB9E010000", "oldvalue": "07EA06180316232C"}},
+      "expected": {"type": "device_event", "log": "system", "index": 17, "time": "2026-06-24T22:35:44.936Z", "kind": "clock_changed", "raw_type": "TIMECHANGED", "clock_before": "2026-06-24T22:35:44.000Z", "clock_after": "2026-06-24T22:35:44.936Z"}
+    },
+    {
+      "name": "clock synchronised",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 16, "utc": 1782340544862, "type": "SYNCHRONIZED", "state": 6, "newvalue": "5E69C6FB9E010000", "oldvalue": "07EA06180316232C"}},
+      "expected": {"type": "device_event", "log": "system", "index": 16, "time": "2026-06-24T22:35:44.862Z", "kind": "clock_synchronized", "raw_type": "SYNCHRONIZED", "clock_before": "2026-06-24T22:35:44.000Z", "clock_after": "2026-06-24T22:35:44.862Z"}
+    },
+    {
+      "name": "an event type this library does not know, with values it cannot read",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 200, "utc": 1793383525000, "type": "UNKNOWN", "state": 2, "newvalue": "0000000000000000", "oldvalue": "FFFFFFFFFFFFFFFF"}},
+      "expected": {"type": "device_event", "log": "system", "index": 200, "time": "2026-10-30T18:05:25.000Z", "kind": "other", "raw_type": "UNKNOWN", "clock_before": null, "clock_after": null}
+    },
+    {
+      "name": "voltage dip on channel 2 (the log counts channels from 0)",
+      "log": "EVEPQI",
+      "record": {"logevepqi": {"index": 56, "utc": 1793344360250, "duration": 80, "channel": 1, "type": "DIP", "value": 190.5, "dvss": 3.1}},
+      "expected": {"type": "power_quality_event", "log": "power_quality", "index": 56, "time": "2026-10-30T07:12:40.250Z", "start": "2026-10-30T07:12:40.170Z", "channel": 2, "kind": "dip", "raw_type": "DIP", "duration": 0.08, "voltage": 190.5, "steady_state_change": 3.1}
+    },
+    {
+      "name": "interruption on channel 1",
+      "log": "EVEPQI",
+      "record": {"logevepqi": {"index": 57, "utc": 1793344376470, "duration": 16220, "channel": 0, "type": "INTERRUPT", "value": 0.0, "dvss": 0.0}},
+      "expected": {"type": "power_quality_event", "log": "power_quality", "index": 57, "time": "2026-10-30T07:12:56.470Z", "start": "2026-10-30T07:12:40.250Z", "channel": 1, "kind": "interruption", "raw_type": "INTERRUPT", "duration": 16.22, "voltage": 0.0, "steady_state_change": 0.0}
+    },
+    {
+      "name": "swell on channel 4",
+      "log": "EVEPQI",
+      "record": {"logevepqi": {"index": 58, "utc": 1793383525000, "duration": 1500, "channel": 3, "type": "SWELL", "value": 258.22, "dvss": 1.05}},
+      "expected": {"type": "power_quality_event", "log": "power_quality", "index": 58, "time": "2026-10-30T18:05:25.000Z", "start": "2026-10-30T18:05:23.500Z", "channel": 4, "kind": "swell", "raw_type": "SWELL", "duration": 1.5, "voltage": 258.22, "steady_state_change": 1.05}
+    },
+    {
+      "name": "rapid voltage change on channel 3",
+      "log": "EVEPQI",
+      "record": {"logevepqi": {"index": 59, "utc": 1793383525000, "duration": 60, "channel": 2, "type": "RVC", "value": 9.8, "dvss": 4.4}},
+      "expected": {"type": "power_quality_event", "log": "power_quality", "index": 59, "time": "2026-10-30T18:05:25.000Z", "start": "2026-10-30T18:05:24.940Z", "channel": 3, "kind": "rapid_voltage_change", "raw_type": "RVC", "duration": 0.06, "voltage": 9.8, "steady_state_change": 4.4}
+    },
+    {
+      "name": "an event type this library does not know",
+      "log": "EVEPQI",
+      "record": {"logevepqi": {"index": 60, "utc": 1793383525000, "duration": 0, "channel": 0, "type": "UNKNOWN", "value": 0.0, "dvss": 0.0}},
+      "expected": {"type": "power_quality_event", "log": "power_quality", "index": 60, "time": "2026-10-30T18:05:25.000Z", "start": "2026-10-30T18:05:25.000Z", "channel": 1, "kind": "other", "raw_type": "UNKNOWN", "duration": 0.0, "voltage": 0.0, "steady_state_change": 0.0}
+    }
+  ]
+}
