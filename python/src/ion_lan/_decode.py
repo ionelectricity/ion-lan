@@ -141,14 +141,22 @@ def _text(data: Mapping[str, Any], key: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def relay_info(device_info: Any, page_info: Any) -> RelayInfo:
-    """The relay's identity, from its device-info answer and its info page."""
-    if not isinstance(device_info, Mapping) or not isinstance(page_info, Mapping):
+def relay_variant(device_info: Any) -> RelayVariant:
+    """The relay's variant, from its device-info answer."""
+    if not isinstance(device_info, Mapping):
         raise DeviceError("The device's info doesn't look like an iON Smart Relay's.")
     mode = device_info.get("deviceMode")
     variant = _VARIANTS.get(mode) if isinstance(mode, str) else None
     if variant is None:
         raise DeviceError(f"The device reports a variant this library doesn't know: {mode!r}.")
+    return variant
+
+
+def relay_info(device_info: Any, page_info: Any) -> RelayInfo:
+    """The relay's identity, from its device-info answer and its info page."""
+    variant = relay_variant(device_info)
+    if not isinstance(page_info, Mapping):
+        raise DeviceError("The device's info page doesn't look like an iON Smart Relay's.")
     interfaces = device_info.get("interfaces")
     if not isinstance(interfaces, list):
         interfaces = []

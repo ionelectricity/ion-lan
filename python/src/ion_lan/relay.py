@@ -1,0 +1,256 @@
+"""The iON Smart Relay: four monitored circuits, each with a relay."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any, Dict, Mapping, Optional, Tuple, Union
+
+from . import _decode, _v1
+from ._transport import DEFAULT_TIMEOUT, CertSource, Transport
+from .errors import ChannelError, CommandTimeoutError, DeviceError, TimetableModeError
+from .models import RelayInfo, RelayMode, RelayReading, RelayVariant
+
+__all__ = ["AsyncSmartRelay"]
+
+CHANNELS = (1, 2, 3, 4)
+COMMAND_TIMEOUT = 10.0  # seconds a switch command may take before CommandTimeoutError
+MODE_CHANGE_GAP = 3.0  # seconds the relay needs between a mode change and a switch command
+_CONFIRM_INTERVAL = 1.0  # seconds between readings while waiting for relays to move
+
+
+def _channels(channels: Tuple[Any, ...], variant: RelayVariant) -> Tuple[int, ...]:
+    """The channels a command applies to: all four when none are given."""
+    for channel in channels:
+        if isinstance(channel, bool) or not isinstance(channel, int) or channel not in CHANNELS:
+            raise ChannelError(f"There is no channel {channel!r}: channels are numbered 1 to 4.")
+    chosen = tuple(dict.fromkeys(channels))  # without repeats, in order
+    if not chosen or set(chosen) == set(CHANNELS):
+        return CHANNELS
+    if variant is RelayVariant.THREE_PHASE:
+        raise ChannelError("A three-phase relay switches all its channels together: give no channels.")
+    return chosen
+
+
+def _names(channels: Tuple[int, ...]) -> str:
+    plural = "s" if len(channels) > 1 else ""
+    return f"Channel{plural} " + ", ".join(str(c) for c in channels)
+
+
+class AsyncSmartRelay:
+    """An iON Smart Relay on the local network, for asyncio code.
+
+    ::
+
+        async with AsyncSmartRelay("192.168.1.50") as relay:
+            reading = await relay.read()
+            print(reading.channel(1).active_power, "W")
+
+    Args:
+        host: The relay's IP address, such as "192.168.1.50", optionally with a
+            port or a scheme ("https://192.168.1.50:8443"). Its mDNS name works
+            too, but mDNS isn't reliable on every network.
+        port: The port, when it isn't the default (443 for HTTPS, 80 for HTTP).
+        https: True for HTTPS, False for plain HTTP, None (the default) to find
+            out on the first request. True never falls back to plain HTTP.
+        passcode: The relay's 8-digit passcode, if it requires one, as a string.
+        ca_cert: The certificate authority that signed the relay's HTTPS
+            certificate, as a file path or as PEM text.
+        verify: False accepts any HTTPS certificate. For a test bench only.
+        client_cert: A client certificate, for a relay that requires one (mTLS):
+            a file path or PEM text.
+        client_key: The client certificate's private key, unless it is in the
+            same file as the certificate.
+        timeout: Seconds to wait for each answer.
+
+    One relay object sends one request at a time. Use it from one event loop
+    at a time; it reconnects when used from a new one.
+    """
+
+    def __init__(
+        self,
+        host: str,
+        *,
+        port: Optional[int] = None,
+        https: Optional[bool] = None,
+        passcode: Optional[str] = None,
+        ca_cert: Optional[CertSource] = None,
+        verify: bool = True,
+        client_cert: Optional[CertSource] = None,
+        client_key: Optional[CertSource] = None,
+        timeout: float = DEFAULT_TIMEOUT,
+    ) -> None:
+        self._transport = Transport(
+            host, port=port, https=https, passcode=passcode, ca_cert=ca_cert, verify=verify,
+            client_cert=client_cert, client_key=client_key, timeout=timeout,
+        )
+        self._variant: Optional[RelayVariant] = None
+        self._mode_changed_at: Optional[float] = None  # time.monotonic() of the last mode change
+        self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._command_lock: Optional[asyncio.Lock] = None
+        self._confirm_interval = _CONFIRM_INTERVAL
+        self._mode_change_gap = MODE_CHANGE_GAP
+
+    @property
+    def host(self) -> str:
+        """The relay's address, as given."""
+        return self._transport.host
+
+    @property
+    def url(self) -> str:
+        """The relay's base URL, once the first request has found out the scheme."""
+        return self._transport.url
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.url!r})"
+
+    async def __aenter__(self) -> "AsyncSmartRelay":
+        return self
+
+    async def __aexit__(self, *exc_info: Any) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Close the connection to the relay. The next request opens a new one."""
+        await self._transport.aclose()
+
+    async def _request(self, request: _v1.Request) -> Any:
+        method, path, body = request
+        return await self._transport.request(method, path, body)
+
+    async def variant(self) -> RelayVariant:
+        """Four single-phase channels or three-phase. Asked once, then remembered."""
+        if self._variant is None:
+            self._variant = _decode.relay_variant(await self._request(_v1.DEVICE_INFO))
+        return self._variant
+
+    async def info(self) -> RelayInfo:
+        """The relay's serial number, variant, firmware version and clock."""
+        device_info = await self._request(_v1.DEVICE_INFO)
+        info = _decode.relay_info(device_info, await self._request(_v1.INFO_PAGE))
+        self._variant = info.variant
+        return info
+
+    async def read(self) -> RelayReading:
+        """The live measurements of all four channels and the state of each relay.
+
+        The relay refreshes them every 3 seconds, so reading more often returns
+        the same values.
+        """
+        variant = await self.variant()
+        return _decode.relay_reading(await self._request(_v1.LIVE_PAGE), variant)
+
+    async def turn_on(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
+        """Switch relays on, and wait until the relay reports them on.
+
+        Args:
+            channels: The channels to switch, 1 to 4; none for all four. A
+                three-phase relay switches all its channels together, so give it none.
+            timeout: Seconds to wait for the relays to move.
+
+        Returns:
+            The first reading that shows the change.
+
+        Raises:
+            TimetableModeError: A channel follows its timetable, so the relay
+                would ignore the command. Nothing is sent. Use set_mode() first.
+            CommandTimeoutError: The relays didn't move in time. The relay keeps
+                trying; a protection trip can also keep a relay from switching.
+        """
+        variant = await self.variant()
+        return await self._switch({c: True for c in _channels(channels, variant)}, timeout)
+
+    async def turn_off(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
+        """Switch relays off, and wait until the relay reports them off. See turn_on()."""
+        variant = await self.variant()
+        return await self._switch({c: False for c in _channels(channels, variant)}, timeout)
+
+    async def switch(self, states: Mapping[int, bool], *, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
+        """Switch several relays at once, some on and some off: switch({1: True, 4: False}).
+
+        For four-channel relays; a three-phase relay takes turn_on() and turn_off().
+        Waits until the relay reports every change. See turn_on().
+        """
+        if not isinstance(states, Mapping) or not states:
+            raise ChannelError("Give the channels to switch and their states, such as {1: True, 4: False}.")
+        for channel, on in states.items():
+            if not isinstance(on, bool):
+                raise TypeError(f"The state of channel {channel!r} must be True or False, not {on!r}.")
+        if await self.variant() is RelayVariant.THREE_PHASE:
+            message = "A three-phase relay switches all its channels at once: use turn_on() or turn_off()."
+            raise ChannelError(message)
+        chosen = _channels(tuple(states), RelayVariant.FOUR_SINGLE_PHASE)
+        return await self._switch({c: states[c] for c in chosen}, timeout)
+
+    async def set_mode(self, mode: Union[RelayMode, str], *channels: int) -> None:
+        """Choose what controls the relays: their timetable, or switch commands (manual).
+
+        A channel that follows its timetable ignores turn_on(), turn_off() and
+        switch(), so put it in manual mode first::
+
+            await relay.set_mode(RelayMode.MANUAL, 2)
+            await relay.turn_on(2)
+
+        The relay needs 3 seconds between a mode change and a switch command,
+        so turn_on() waits for the rest of them. Back on its timetable, a
+        channel returns to the timetable's state.
+
+        Args:
+            mode: RelayMode.MANUAL or RelayMode.TIMETABLE, or "manual" or "timetable".
+            channels: 1 to 4; none for all four. Give a three-phase relay none.
+        """
+        manual = RelayMode(mode) is RelayMode.MANUAL
+        chosen = _channels(channels, await self.variant())
+        async with self._lock():
+            current = await self.read()
+            wanted = RelayMode.MANUAL if manual else RelayMode.TIMETABLE
+            if all(current.channel(c).mode is wanted for c in chosen):
+                return  # nothing to change, so no pause before the next switch command
+            answer = await self._request(_v1.set_modes({c: manual for c in chosen}))
+            self._mode_changed_at = time.monotonic()
+            reported = _v1.manual_modes(answer)
+            refused = tuple(c for c in chosen if reported[c - 1] is not None and reported[c - 1] != manual)
+            if refused:
+                raise DeviceError(f"{_names(refused)}: the relay didn't take the mode {wanted.value}.")
+
+    def _lock(self) -> asyncio.Lock:
+        """One command at a time, so commands and their confirmations don't interleave."""
+        loop = asyncio.get_running_loop()
+        if self._lock_loop is not loop or self._command_lock is None:
+            self._lock_loop, self._command_lock = loop, asyncio.Lock()
+        return self._command_lock
+
+    async def _switch(self, targets: Dict[int, bool], timeout: float) -> RelayReading:
+        async with self._lock():
+            reading = await self.read()
+            following = tuple(c for c in targets if reading.channel(c).mode is RelayMode.TIMETABLE)
+            if following:
+                raise TimetableModeError(following)
+            if self._mode_changed_at is not None:  # the relay's rule: a pause after a mode change
+                remaining = self._mode_changed_at + self._mode_change_gap - time.monotonic()
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
+            for on in (True, False):  # the relay takes one command for "on" and another for "off"
+                channels = [c for c, wanted in targets.items() if wanted is on]
+                if channels:
+                    await self._request(_v1.switch(channels, on))
+            return await self._confirm(targets, timeout)
+
+    async def _confirm(self, targets: Dict[int, bool], timeout: float) -> RelayReading:
+        """Read until every targeted relay is in its new state, or the time is up."""
+        deadline = time.monotonic() + timeout
+        while True:
+            reading = await self.read()
+            pending = tuple(c for c, on in targets.items() if reading.channel(c).relay_on is not on)
+            if not pending:
+                return reading
+            if time.monotonic() + self._confirm_interval > deadline:
+                states = {targets[c] for c in pending}
+                how = f" {'on' if states.pop() else 'off'}" if len(states) == 1 else ""
+                raise CommandTimeoutError(
+                    f"{_names(pending)} didn't switch{how} within {timeout:g} s. The relay keeps "
+                    "trying, and read() shows when it succeeds. A protection trip can also keep a relay "
+                    "from switching.",
+                    pending,
+                )
+            await asyncio.sleep(self._confirm_interval)

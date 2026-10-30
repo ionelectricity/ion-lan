@@ -38,8 +38,10 @@ from .models import (
     RelayVariant,
     TariffReading,
 )
+from .relay import AsyncSmartRelay
 
 __all__ = [
+    "AsyncSmartRelay",
     "AuthenticationError",
     "ChannelError",
     "ChannelReading",
