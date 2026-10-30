@@ -26,6 +26,7 @@ import json
 import math
 import random
 import signal
+import socket
 import socketserver
 import ssl
 import struct
@@ -115,6 +116,8 @@ class Device:
         self.busy = 0  # answer the next n API requests with BUSY
         self.drop = 0  # close the connection on the next n API requests
         self.delay = 0.0  # seconds to wait before each API answer
+        self.in_flight = 0  # API requests being answered right now
+        self.max_in_flight = 0  # the most at any one time, for tests of request queuing
 
     def take_fault(self) -> Optional[str]:
         with self.lock:
@@ -624,6 +627,19 @@ class Handler(BaseHTTPRequestHandler):
             self.request.do_handshake()  # here, so one slow client can't hold up the others
         super().setup()
 
+    def handle(self) -> None:
+        if not isinstance(self.request, ssl.SSLSocket) and self._starts_with_tls():
+            # A device serving plain HTTP reads a TLS hello as a bad request and hangs up at once.
+            self.wfile.write(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return
+        super().handle()
+
+    def _starts_with_tls(self) -> bool:
+        try:
+            return self.request.recv(1, socket.MSG_PEEK) == b"\x16"  # a TLS handshake record
+        except OSError:
+            return False
+
     def do_GET(self) -> None:
         self._serve("GET")
 
@@ -640,13 +656,20 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/__sim/control" and method == "POST":
             device.control(parse_json(body))
             return self._reply(200, device.state())
-        fault = device.take_fault()
-        if fault == "drop":  # close the connection without answering
-            self.close_connection = True
-            return
-        if device.delay:
-            time.sleep(device.delay)
-        status, payload = busy() if fault == "busy" else device.handle(method, path, self.headers, body)
+        with device.lock:
+            device.in_flight += 1
+            device.max_in_flight = max(device.max_in_flight, device.in_flight)
+        try:
+            fault = device.take_fault()
+            if fault == "drop":  # close the connection without answering
+                self.close_connection = True
+                return
+            if device.delay:
+                time.sleep(device.delay)
+            status, payload = busy() if fault == "busy" else device.handle(method, path, self.headers, body)
+        finally:
+            with device.lock:
+                device.in_flight -= 1
         self._reply(status, payload)
 
     def _reply(self, status: int, payload: Any) -> None:
@@ -675,6 +698,7 @@ class SimServer(ThreadingHTTPServer):
     """
 
     daemon_threads = True
+    block_on_close = False  # stop() doesn't wait for connections a client left open
     allow_reuse_address = True
 
     def __init__(
