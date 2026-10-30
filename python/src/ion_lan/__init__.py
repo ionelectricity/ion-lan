@@ -5,6 +5,7 @@ and return typed results in SI units. The guide is at
 https://github.com/ionelectricity/ion-lan.
 """
 
+from ._version import __version__
 from .errors import (
     AuthenticationError,
     ChannelError,
@@ -37,7 +38,6 @@ from .models import (
     RelayVariant,
     TariffReading,
 )
-from ._version import __version__
 
 __all__ = [
     "AuthenticationError",
@@ -68,4 +68,5 @@ __all__ = [
     "TariffReading",
     "TimetableModeError",
     "TLSError",
+    "__version__",
 ]
