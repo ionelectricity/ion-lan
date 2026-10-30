@@ -19,6 +19,12 @@
       "expected": {"type": "relay_changed", "log": "system", "index": 3, "time": "2026-10-30T18:05:25.000Z", "before": [true, true, true, false], "after": [true, false, true, false], "changes": [{"channel": 2, "on": false}]}
     },
     {
+      "name": "a relay change whose values can't be read",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 4, "utc": 1793383525000, "type": "RELAYCHANGED", "state": 0, "newvalue": "", "oldvalue": "09"}},
+      "expected": {"type": "device_event", "log": "system", "index": 4, "time": "2026-10-30T18:05:25.000Z", "kind": "other", "raw_type": "RELAYCHANGED", "clock_before": null, "clock_after": null}
+    },
+    {
       "name": "power up",
       "log": "EVENTS",
       "record": {"logevents": {"index": 129, "utc": 1782462610008, "type": "POWERUP", "state": 6, "newvalue": "58FA0C039F010000", "oldvalue": "07EA061A05081E0A"}},

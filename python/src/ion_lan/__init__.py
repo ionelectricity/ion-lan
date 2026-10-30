@@ -1,0 +1,71 @@
+"""Local-network clients for iON devices: the iON Smart Relay and the HANblue meter reader.
+
+They read measurements and events and switch relays over the device's LAN API,
+and return typed results in SI units. The guide is at
+https://github.com/ionelectricity/ion-lan.
+"""
+
+from .errors import (
+    AuthenticationError,
+    ChannelError,
+    CommandTimeoutError,
+    DeviceBusyError,
+    DeviceConnectionError,
+    DeviceError,
+    IonLanError,
+    NoDataError,
+    TimetableModeError,
+    TLSError,
+)
+from .models import (
+    ChannelReading,
+    DeviceEvent,
+    DeviceEventKind,
+    EventCursor,
+    EventLog,
+    HANblueInfo,
+    MeterReading,
+    PhaseReading,
+    PowerQualityEvent,
+    PowerQualityKind,
+    RelayChange,
+    RelayChanged,
+    RelayEvent,
+    RelayInfo,
+    RelayMode,
+    RelayReading,
+    RelayVariant,
+    TariffReading,
+)
+from ._version import __version__
+
+__all__ = [
+    "AuthenticationError",
+    "ChannelError",
+    "ChannelReading",
+    "CommandTimeoutError",
+    "DeviceBusyError",
+    "DeviceConnectionError",
+    "DeviceError",
+    "DeviceEvent",
+    "DeviceEventKind",
+    "EventCursor",
+    "EventLog",
+    "HANblueInfo",
+    "IonLanError",
+    "MeterReading",
+    "NoDataError",
+    "PhaseReading",
+    "PowerQualityEvent",
+    "PowerQualityKind",
+    "RelayChange",
+    "RelayChanged",
+    "RelayEvent",
+    "RelayInfo",
+    "RelayMode",
+    "RelayReading",
+    "RelayVariant",
+    "TariffReading",
+    "TimetableModeError",
+    "TLSError",
+]

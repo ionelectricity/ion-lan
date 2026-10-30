@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ion-lan"
+dynamic = ["version"]
+description = "Local-network client for the iON Smart Relay and the HANblue meter reader"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "Semitrónica" }]
+keywords = ["ion", "smart relay", "energy", "energy meter", "smart meter", "iot", "lan", "asyncio"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: AsyncIO",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Home Automation",
+  "Topic :: Scientific/Engineering",
+  "Topic :: System :: Hardware",
+  "Typing :: Typed",
+  # Remove this line to allow uploads to PyPI.
+  "Private :: Do Not Upload",
+]
+dependencies = ["httpx>=0.24,<1"]
+
+[project.urls]
+Source = "https://github.com/ionelectricity/ion-lan"
+Issues = "https://github.com/ionelectricity/ion-lan/issues"
+
+[dependency-groups]
+dev = ["pytest>=7", "anyio>=3.7"]
+
+[tool.hatch.version]
+path = "src/ion_lan/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ion_lan"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/ion_lan", "tests", "README.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
