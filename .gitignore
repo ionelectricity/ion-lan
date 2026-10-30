@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+python/dist/
+python/build/
+
+# Node
+node_modules/
+js/dist/
+js/*.tgz
+
+# Certificates and keys made by the tests or by hand
+*.pem
+*.key
+*.crt
+*.srl
+*.csr
+certs/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
