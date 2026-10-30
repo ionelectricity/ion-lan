@@ -748,10 +748,17 @@ class SimServer(ThreadingHTTPServer):
         self.device.close()
 
 
-def tls_context(cert: str, key: str, client_ca: Optional[str] = None) -> ssl.SSLContext:
-    """Server TLS settings. With client_ca, clients must show a certificate signed by it (mTLS)."""
+def tls_context(cert: str, key: str, client_ca: Optional[str] = None, tls13: bool = False) -> ssl.SSLContext:
+    """Server TLS settings. With client_ca, clients must show a certificate signed by it (mTLS).
+
+    TLS 1.2 only, like the devices' TLS library in its default build, unless tls13. The
+    difference shows with mTLS: TLS 1.2 refuses a client certificate during the handshake,
+    TLS 1.3 after it, when the client may already have sent its request.
+    """
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if not tls13:
+        context.maximum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, key)
     if client_ca:
         context.verify_mode = ssl.CERT_REQUIRED
