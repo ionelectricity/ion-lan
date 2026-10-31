@@ -1,9 +1,11 @@
 /** The HANblue meter reader: the readings of the electricity meter it's plugged into. */
 
+import type { EventEmitter } from 'node:events';
 import { inspect, isDeepStrictEqual } from 'node:util';
 
 import { hanblueInfo, meterReading } from './decode';
 import type { HANblueInfo, MeterReading } from './models';
+import { Monitor } from './monitor';
 import { Outage, Schedule, checkInterval, isTransient, loggerOf, stoppable } from './polling';
 import type { Logger, Stop, WatchOptions } from './polling';
 import { Transport, splitAddress } from './transport';
@@ -27,6 +29,14 @@ export interface HANblueOptions {
   /** Where to report problems the client works around. By default warnings
    * go to `console.warn`; `null` keeps quiet. */
   logger?: Logger | null;
+}
+
+/** What a HANblue's monitor() emits. */
+export interface HANblueMonitorEvents {
+  /** Each new meter reading, as watch() yields them. */
+  reading: MeterReading;
+  /** An error that waiting won't fix. The monitor has stopped. */
+  error: Error;
 }
 
 /** A reading with another meter time is new (earlier too: the meter's clock may have
@@ -119,6 +129,23 @@ export class HANblue {
     );
     const retry = options.retry ?? true;
     return stoppable((stop) => this.readings(interval, retry, stop));
+  }
+
+  /**
+   * The meter readings as an EventEmitter, for code built on callbacks. It
+   * polls in the background until `stop()`, and emits `reading` (each new
+   * reading, as watch() yields them) and `error` (an error that waiting won't
+   * fix; the monitor stops). The options are those of watch().
+   *
+   * ```js
+   * const monitor = hanblue.monitor();
+   * monitor.on('reading', (reading) => console.log(reading.activePower, 'W'));
+   * monitor.on('error', (error) => console.error(error.message));
+   * ```
+   */
+  monitor(options: WatchOptions = {}): Monitor<HANblueMonitorEvents> {
+    const deliver = (to: EventEmitter, reading: MeterReading): void => void to.emit('reading', reading);
+    return new Monitor<HANblueMonitorEvents>([[this.watch(options), deliver]]);
   }
 
   private async *readings(intervalSeconds: number, retry: boolean, stop: Stop): AsyncGenerator<MeterReading, void> {

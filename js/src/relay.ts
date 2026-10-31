@@ -1,5 +1,6 @@
 /** The iON Smart Relay: four monitored circuits, each with a relay. */
 
+import type { EventEmitter } from 'node:events';
 import { performance } from 'node:perf_hooks';
 import { inspect } from 'node:util';
 
@@ -14,7 +15,9 @@ import {
   channelNames,
 } from './errors';
 import { RelayMode, RelayVariant } from './models';
-import type { EventCursor, RelayEvent, RelayInfo, RelayReading } from './models';
+import type { EventCursor, RelayChanged, RelayEvent, RelayInfo, RelayReading } from './models';
+import { Monitor } from './monitor';
+import type { Feed } from './monitor';
 import { Outage, Schedule, checkInterval, isTransient, loggerOf, stoppable } from './polling';
 import type { ClientOptions, Logger, Stop, WatchOptions } from './polling';
 import { Transport, sleep } from './transport';
@@ -40,6 +43,26 @@ export interface EventsOptions extends WatchOptions {
    * 1024 power-quality events).
    */
   start?: EventCursor;
+}
+
+/** Options of monitor(): those of watch() and events(), and which of the two to run. */
+export interface MonitorOptions extends EventsOptions {
+  /** Emit `reading`. true by default. */
+  readings?: boolean;
+  /** Emit `event` and `relayChanged`. true by default. */
+  events?: boolean;
+}
+
+/** What a relay's monitor() emits. */
+export interface RelayMonitorEvents {
+  /** Each new reading, as watch() yields them. */
+  reading: RelayReading;
+  /** Every event, as events() yields them. */
+  event: RelayEvent;
+  /** Only the relay changes. */
+  relayChanged: RelayChanged;
+  /** An error that waiting won't fix. The monitor has stopped. */
+  error: Error;
 }
 
 function asCursor(start: unknown): EventCursor {
@@ -298,6 +321,43 @@ export class SmartRelay {
     const retry = options.retry ?? true;
     const position = start === null ? null : { EVENTS: start.system, EVEPQI: start.powerQuality };
     return stoppable((stop) => this.eventStream(position, interval, retry, stop));
+  }
+
+  /**
+   * The relay's readings and events as an EventEmitter, for code built on
+   * callbacks. It polls in the background until `stop()`:
+   *
+   * ```js
+   * const monitor = relay.monitor();
+   * monitor.on('relayChanged', (event) => console.log(event.time, event.changes));
+   * monitor.on('reading', (reading) => console.log(reading.activePower, 'W'));
+   * monitor.on('error', (error) => console.error(error.message));
+   * // later:
+   * await monitor.stop();
+   * ```
+   *
+   * It emits `reading` (each new reading, as watch() yields them), `event`
+   * (every event, as events() yields them), `relayChanged` (only the relay
+   * changes) and `error` (an error that waiting won't fix; the monitor stops).
+   * `readings: false` or `events: false` leaves out one of the two polls. The
+   * other options are those of watch() and events().
+   */
+  monitor(options: MonitorOptions = {}): Monitor<RelayMonitorEvents> {
+    const { readings = true, events = true, start, intervalSeconds, retry } = options;
+    if (!readings && !events) throw new TypeError('monitor() needs readings, events or both.');
+    const feeds: Feed[] = [];
+    if (events) {
+      const deliver = (to: EventEmitter, event: RelayEvent): void => {
+        to.emit('event', event);
+        if (event.type === 'relay_changed') to.emit('relayChanged', event);
+      };
+      feeds.push([this.events({ start, intervalSeconds, retry }), deliver]);
+    }
+    if (readings) {
+      const deliver = (to: EventEmitter, reading: RelayReading): void => void to.emit('reading', reading);
+      feeds.push([this.watch({ intervalSeconds, retry }), deliver]);
+    }
+    return new Monitor<RelayMonitorEvents>(feeds);
   }
 
   /** One command at a time, so commands and their confirmations don't interleave. */
