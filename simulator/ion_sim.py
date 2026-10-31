@@ -83,6 +83,24 @@ def whole_wh(mwh: float) -> int:
     return int(mwh // 1000) * 1000
 
 
+def fft_values(fundamental: float, thd: float, shape: Mapping[int, float]) -> List[float]:
+    """51 spectrum values, the DC component then harmonics 1 to 50, with the given total
+    harmonic distortion spread over the harmonics in `shape`. Each is printed as the relay
+    prints it: an unsigned 16-bit fraction of 32768, shown as a signed one with 6 decimals,
+    so a value of 1 or more comes out negative."""
+    norm = math.sqrt(sum(size * size for size in shape.values()))
+    values = [0.0] * 51
+    values[1] = fundamental
+    for harmonic, size in shape.items():
+        values[harmonic] = fundamental * thd * size / norm
+    printed = []
+    for value in values:
+        raw = min(max(int(round(value * 32768)), 0), 0xFFFF)
+        signed = raw - 0x10000 if raw >= 0x8000 else raw
+        printed.append(float("%.6f" % (signed / 32768)))
+    return printed
+
+
 def parse_json(body: bytes) -> Dict[str, Any]:
     try:
         value = json.loads(body)
@@ -331,6 +349,22 @@ class RelayDevice(Device):
             })
         return {"vrms_pe": 0.52, "m_data": rows}
 
+    # The real relay's spectrum scale isn't documented: these full-scale values only make
+    # the simulated numbers plausible.
+    VOLTS_FULL_SCALE = 650.0
+    AMPS_FULL_SCALE = 64.0
+    VOLTAGE_SHAPE = {3: 0.6, 5: 0.7, 7: 0.3, 9: 0.12, 11: 0.1, 13: 0.08}
+    CURRENT_SHAPE = {3: 0.8, 5: 0.45, 7: 0.25, 9: 0.12, 11: 0.06}
+
+    def spectrum(self) -> Dict[str, Any]:
+        """The spectrum page: each channel's voltage and current, from the live data,
+        with the live data's total harmonic distortion."""
+        page: Dict[str, Any] = {}
+        for ch, row in enumerate(self.live()["m_data"]):
+            page[f"fft_v{ch}"] = fft_values(row["vrms"] / self.VOLTS_FULL_SCALE, row["vthds"], self.VOLTAGE_SHAPE)
+            page[f"fft_i{ch}"] = fft_values(row["irms"] / self.AMPS_FULL_SCALE, row["ithds"], self.CURRENT_SHAPE)
+        return page
+
     def meta(self) -> Dict[str, Any]:
         return {
             "dataState": self.data_state,
@@ -381,6 +415,8 @@ class RelayDevice(Device):
                 data = self.page_info()
             elif page == "pageMData":
                 data = dict(self.live())
+            elif page == "pageFFTData":
+                data = self.spectrum()
             else:  # the other pages are not simulated
                 return 404, None
             data["_meta"] = self.meta()

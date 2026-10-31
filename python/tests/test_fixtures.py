@@ -62,6 +62,16 @@ def test_relay_reading(case: Any) -> None:
     assert_same(reading.to_dict(), case["expected"])
 
 
+@pytest.mark.parametrize("case", cases("relay-harmonics.json"))
+def test_relay_harmonics(case: Any) -> None:
+    if "expected_error" in case:
+        with pytest.raises(errors.IonLanError) as raised:
+            _decode.relay_harmonics(case["page"])
+        assert type(raised.value).__name__ == case["expected_error"]
+        return
+    assert_same(_decode.relay_harmonics(case["page"]).to_dict(), case["expected"])
+
+
 @pytest.mark.parametrize("case", cases("relay-events.json"))
 def test_relay_event(case: Any) -> None:
     event = _decode.relay_event(case["log"], case["record"])

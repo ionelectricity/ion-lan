@@ -20,6 +20,7 @@ from .errors import (
 )
 from .hanblue import AsyncHANblue
 from .models import (
+    ChannelHarmonics,
     ChannelReading,
     DeviceEvent,
     DeviceEventKind,
@@ -33,6 +34,7 @@ from .models import (
     RelayChange,
     RelayChanged,
     RelayEvent,
+    RelayHarmonics,
     RelayInfo,
     RelayMode,
     RelayReading,
@@ -47,6 +49,7 @@ __all__ = [
     "AsyncSmartRelay",
     "AuthenticationError",
     "ChannelError",
+    "ChannelHarmonics",
     "ChannelReading",
     "CommandTimeoutError",
     "DeviceBusyError",
@@ -67,6 +70,7 @@ __all__ = [
     "RelayChange",
     "RelayChanged",
     "RelayEvent",
+    "RelayHarmonics",
     "RelayInfo",
     "RelayMode",
     "RelayReading",

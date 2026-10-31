@@ -17,6 +17,7 @@ Request = Tuple[str, str, Any]  # method, path, JSON body or None
 DEVICE_INFO: Request = ("GET", "/api/deviceInfo", None)
 INFO_PAGE: Request = ("POST", "/api/readInfo", {"page": "pageInfo"})
 LIVE_PAGE: Request = ("POST", "/api/readInfo", {"page": "pageMData"})
+HARMONICS_PAGE: Request = ("POST", "/api/readInfo", {"page": "pageFFTData"})
 
 SYSTEM_LOG, POWER_QUALITY_LOG = "EVENTS", "EVEPQI"
 # Where the info page counts the records written to each log since the relay was made.

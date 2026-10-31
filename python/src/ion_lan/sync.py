@@ -22,6 +22,7 @@ from .models import (
     HANblueInfo,
     MeterReading,
     RelayEvent,
+    RelayHarmonics,
     RelayInfo,
     RelayMode,
     RelayReading,
@@ -252,6 +253,10 @@ class SmartRelay(_SyncClient):
     def read(self) -> RelayReading:
         """The live measurements of all four channels and the state of each relay."""
         return self._run(self._async.read())
+
+    def read_harmonics(self) -> RelayHarmonics:
+        """The spectrum of each channel's voltage and current. See AsyncSmartRelay.read_harmonics()."""
+        return self._run(self._async.read_harmonics())
 
     def turn_on(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
         """Switch relays on (none given: all four) and wait until the relay reports

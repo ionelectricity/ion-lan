@@ -14,11 +14,12 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
-from typing import Any, Dict, NamedTuple, Optional, Tuple, Union
+from typing import Any, Dict, NamedTuple, Optional, Tuple, TypeVar, Union
 
 from .errors import ChannelError
 
 __all__ = [
+    "ChannelHarmonics",
     "ChannelReading",
     "DeviceEvent",
     "DeviceEventKind",
@@ -32,6 +33,7 @@ __all__ = [
     "RelayChange",
     "RelayChanged",
     "RelayEvent",
+    "RelayHarmonics",
     "RelayInfo",
     "RelayMode",
     "RelayReading",
@@ -39,6 +41,8 @@ __all__ = [
     "TariffReading",
     "isoformat",
 ]
+
+_C = TypeVar("_C")
 
 
 class _Enum(str, enum.Enum):
@@ -223,10 +227,52 @@ class RelayReading(_Model):
 
     def channel(self, number: int) -> ChannelReading:
         """The reading of channel `number` (1 to 4)."""
-        count = len(self.channels)
-        if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= count:
-            raise ChannelError(f"There is no channel {number!r}: channels are numbered 1 to {count}.")
-        return self.channels[number - 1]
+        return _pick(self.channels, number)
+
+
+@dataclass(frozen=True)
+class ChannelHarmonics(_Model):
+    """The spectrum of one channel's voltage and current.
+
+    Each is 51 numbers: index 0 is the DC component and index n the nth
+    harmonic, so index 1 is the fundamental. They are magnitudes on the relay's
+    own scale, from 0 to 1, as the relay reports them. Divide by index 1 to
+    get each harmonic as a share of the fundamental.
+
+    Attributes:
+        channel: 1 to 4.
+        voltage: The voltage's spectrum.
+        current: The current's spectrum.
+    """
+
+    channel: int
+    voltage: Tuple[float, ...]
+    current: Tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class RelayHarmonics(_Model):
+    """The harmonics of each channel, from the relay's latest spectrum.
+
+    Attributes:
+        stale: True when the relay's measurements are more than 30 seconds
+            old, which points to a fault inside the device.
+        channels: The four channels, in order.
+    """
+
+    stale: bool
+    channels: Tuple[ChannelHarmonics, ...]
+
+    def channel(self, number: int) -> ChannelHarmonics:
+        """The harmonics of channel `number` (1 to 4)."""
+        return _pick(self.channels, number)
+
+
+def _pick(channels: Tuple[_C, ...], number: int) -> _C:
+    count = len(channels)
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= count:
+        raise ChannelError(f"There is no channel {number!r}: channels are numbered 1 to {count}.")
+    return channels[number - 1]
 
 
 @dataclass(frozen=True)

@@ -189,3 +189,9 @@ def test_ctrl_c_stops_a_waiting_call(simulate: Simulate) -> None:
         assert time.monotonic() - started < 1.5
         server.device.control({"delay": 0.0})
         assert relay.read().channel(1).relay_on is True  # the client still works
+
+
+def test_harmonics(simulate: Simulate) -> None:
+    with relay_for(simulate(device())) as relay:
+        harmonics = relay.read_harmonics()
+    assert len(harmonics.channel(1).voltage) == 51 and harmonics.channel(1).voltage[1] > 0

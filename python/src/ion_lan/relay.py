@@ -21,7 +21,7 @@ from .errors import (
     NoDataError,
     TimetableModeError,
 )
-from .models import EventCursor, RelayEvent, RelayInfo, RelayMode, RelayReading, RelayVariant
+from .models import EventCursor, RelayEvent, RelayHarmonics, RelayInfo, RelayMode, RelayReading, RelayVariant
 
 __all__ = ["AsyncSmartRelay"]
 
@@ -133,6 +133,12 @@ class AsyncSmartRelay(AsyncClient):
         """
         variant = await self.variant()
         return _decode.relay_reading(await self._request(_v1.LIVE_PAGE), variant)
+
+    async def read_harmonics(self) -> RelayHarmonics:
+        """The spectrum of each channel's voltage and current: the DC component
+        and harmonics 1 to 50, as magnitudes on the relay's own scale (see
+        ChannelHarmonics)."""
+        return _decode.relay_harmonics(await self._request(_v1.HARMONICS_PAGE))
 
     async def turn_on(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
         """Switch relays on, and wait until the relay reports them on.

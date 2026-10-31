@@ -13,6 +13,7 @@ from typing import Any, List, Mapping, Optional, Tuple
 
 from .errors import AuthenticationError, DeviceBusyError, DeviceError, NoDataError
 from .models import (
+    ChannelHarmonics,
     ChannelReading,
     DeviceEvent,
     DeviceEventKind,
@@ -24,6 +25,7 @@ from .models import (
     RelayChange,
     RelayChanged,
     RelayEvent,
+    RelayHarmonics,
     RelayInfo,
     RelayMode,
     RelayReading,
@@ -32,6 +34,7 @@ from .models import (
 )
 
 CHANNELS = 4
+SPECTRUM = 51  # the DC component, then harmonics 1 to 50
 SYSTEM_LOG = "EVENTS"
 POWER_QUALITY_LOG = "EVEPQI"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -221,6 +224,31 @@ def relay_reading(page: Any, variant: RelayVariant) -> RelayReading:
         energy_exported=sum(c.energy_exported for c in measured),
         neutral_current=channels[3].current if three_phase else None,
     )
+
+
+def _spectrum(page: Mapping[str, Any], key: str, where: str) -> Tuple[float, ...]:
+    values = page.get(key)
+    if not isinstance(values, list) or len(values) != SPECTRUM or not all(_is_number(v) for v in values):
+        raise DeviceError(f"The device's {where} isn't a list of {SPECTRUM} numbers.")
+    # The relay keeps each value as an unsigned 16-bit number but prints it as a signed one,
+    # so a value of 1 or more arrives 2 too low, as a negative number.
+    return tuple(float(v) + 2 if v < 0 else float(v) for v in values)
+
+
+def relay_harmonics(page: Any) -> RelayHarmonics:
+    """The harmonics of each channel, from the spectrum page."""
+    if not isinstance(page, Mapping):
+        raise DeviceError("The device's harmonics are not an object.")
+    channels = tuple(
+        ChannelHarmonics(
+            channel=n + 1,
+            voltage=_spectrum(page, f"fft_v{n}", f"voltage spectrum of channel {n + 1}"),
+            current=_spectrum(page, f"fft_i{n}", f"current spectrum of channel {n + 1}"),
+        )
+        for n in range(CHANNELS)
+    )
+    state = _mapping(page.get("_meta")).get("dataState")
+    return RelayHarmonics(stale=isinstance(state, str) and state in _STALE, channels=channels)
 
 
 def _clock_bytes(raw: bytes) -> Optional[datetime]:

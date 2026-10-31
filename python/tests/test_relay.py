@@ -55,6 +55,28 @@ async def test_info_and_reading(simulate: Simulate) -> None:
         assert reading.neutral_current is None and not reading.stale
 
 
+async def test_harmonics(simulate: Simulate) -> None:
+    async with connect(simulate(device())) as relay:
+        harmonics = await relay.read_harmonics()
+        reading = await relay.read()
+    assert not harmonics.stale
+    assert [c.channel for c in harmonics.channels] == [1, 2, 3, 4]
+    for channel in harmonics.channels:
+        assert len(channel.voltage) == len(channel.current) == 51
+        assert channel.voltage[0] == 0 and 0.3 < channel.voltage[1] < 0.4  # DC, then the fundamental
+        assert 0 < channel.voltage[3] < channel.voltage[1]
+        assert all(0 <= value < 1 for value in channel.voltage + channel.current)
+    # Channels 3 and 4 carry no current, so their current spectrum is empty.
+    assert [any(c.current) for c in harmonics.channels] == [True, True, False, False]
+    # The simulated spectrum carries the live page's total harmonic distortion.
+    first = harmonics.channel(1).voltage
+    thd = sum(value * value for value in first[2:]) ** 0.5 / first[1]
+    assert thd == pytest.approx(reading.channel(1).voltage_thd, abs=0.002)
+    with pytest.raises(ChannelError):
+        harmonics.channel(5)
+    assert harmonics.to_dict()["channels"][0]["voltage"] == list(first)
+
+
 async def test_switching_a_channel_on_its_timetable_sends_nothing(simulate: Simulate) -> None:
     server = simulate(device())
     async with connect(server) as relay:
