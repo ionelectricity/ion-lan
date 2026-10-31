@@ -3,12 +3,21 @@
 import { performance } from 'node:perf_hooks';
 import { inspect } from 'node:util';
 
-import { relayInfo, relayReading, relayVariant } from './decode';
-import { ChannelError, CommandTimeoutError, DeviceError, TimetableModeError, channelNames } from './errors';
+import { relayEvent, relayInfo, relayReading, relayVariant } from './decode';
+import {
+  ChannelError,
+  CommandTimeoutError,
+  DeviceBusyError,
+  DeviceError,
+  NoDataError,
+  TimetableModeError,
+  channelNames,
+} from './errors';
 import { RelayMode, RelayVariant } from './models';
-import type { RelayInfo, RelayReading } from './models';
+import type { EventCursor, RelayEvent, RelayInfo, RelayReading } from './models';
+import { Outage, Schedule, checkInterval, isTransient, loggerOf, stoppable } from './polling';
+import type { ClientOptions, Logger, Stop } from './polling';
 import { Transport, sleep } from './transport';
-import type { ConnectionOptions } from './transport';
 import * as v1 from './v1';
 
 const ALL_CHANNELS = [1, 2, 3, 4];
@@ -16,6 +25,40 @@ const ALL_CHANNELS = [1, 2, 3, 4];
 export const COMMAND_TIMEOUT_SECONDS = 10;
 const MODE_CHANGE_GAP_MS = 3000; // the relay needs this long between a mode change and a switch command
 const CONFIRM_INTERVAL_MS = 1000; // between readings while waiting for relays to move
+/** Seconds: the relay refreshes its measurements every 3 s, so polling faster brings nothing new. */
+export const MIN_INTERVAL_SECONDS = 3;
+const WHY_3S = 'the relay refreshes its data every 3 s';
+const EVENT_BATCH = 16; // records read ahead from each log
+const LOG_NAMES: Record<v1.LogName, string> = { EVENTS: 'system event log', EVEPQI: 'power-quality log' };
+
+/** Options of watch(). */
+export interface WatchOptions {
+  /** Seconds between readings, at least 3 (the default): the relay refreshes its measurements every 3 seconds. */
+  intervalSeconds?: number;
+  /** false rejects on connection and busy errors instead of trying again. */
+  retry?: boolean;
+}
+
+/** Options of events(). */
+export interface EventsOptions extends WatchOptions {
+  /**
+   * Where to begin. Left out: with the events that happen from now on. An
+   * event's `cursor`: right after that event. `{ system: 0, powerQuality: 0 }`:
+   * with the oldest events the relay still keeps (up to 4096 system events and
+   * 1024 power-quality events).
+   */
+  start?: EventCursor;
+}
+
+function asCursor(start: unknown): EventCursor {
+  const whole = (value: unknown): boolean => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  const cursor = start as { system?: unknown; powerQuality?: unknown } | null;
+  if (typeof start !== 'object' || cursor === null || !whole(cursor.system) || !whole(cursor.powerQuality)) {
+    const given = typeof start === 'object' && start !== null ? JSON.stringify(start) : String(start);
+    throw new TypeError(`start must be an EventCursor, such as an earlier event's cursor, not ${given}.`);
+  }
+  return { system: cursor.system as number, powerQuality: cursor.powerQuality as number };
+}
 
 /** Channels for a command: one number, a list of them, or none (undefined) for all four. */
 export type Channels = number | readonly number[];
@@ -66,15 +109,19 @@ function timeoutOf(options: CommandOptions | undefined): number {
  */
 export class SmartRelay {
   readonly #transport: Transport;
+  private readonly logger: Logger;
   private knownVariant: RelayVariant | null = null;
   private modeChangedAt: number | null = null; // performance.now() of the last mode change
   private commandQueue: Promise<unknown> = Promise.resolve();
   // Settings the tests shorten.
   private confirmIntervalMs = CONFIRM_INTERVAL_MS;
   private modeChangeGapMs = MODE_CHANGE_GAP_MS;
+  private minIntervalSeconds = MIN_INTERVAL_SECONDS;
+  private recordRetryDelayMs = 200; // before trying an unreadable event record again
 
-  constructor(address: string, options: ConnectionOptions = {}) {
+  constructor(address: string, options: ClientOptions = {}) {
     this.#transport = new Transport(address, options);
+    this.logger = loggerOf(options);
   }
 
   /** The relay's address, without scheme or port. */
@@ -213,6 +260,54 @@ export class SmartRelay {
     });
   }
 
+  /**
+   * A reading every `intervalSeconds`, for as long as the loop runs:
+   *
+   * ```js
+   * for await (const reading of relay.watch({ intervalSeconds: 5 })) {
+   *   console.log(reading.time, reading.activePower);
+   * }
+   * ```
+   *
+   * A reading the relay hasn't refreshed yet isn't yielded twice, unless it is
+   * stale: then it comes every time, so a stuck measurement shows. When the
+   * relay can't be reached or is busy, the stream logs a warning and tries
+   * again every `intervalSeconds`. Errors that waiting won't fix, such as a
+   * wrong passcode, end the loop. `break` (or `return()`) stops the polling.
+   */
+  watch(options: WatchOptions = {}): AsyncIterableIterator<RelayReading> {
+    const interval = checkInterval(options.intervalSeconds ?? MIN_INTERVAL_SECONDS, this.minIntervalSeconds, WHY_3S);
+    const retry = options.retry ?? true;
+    return stoppable((stop) => this.readings(interval, retry, stop));
+  }
+
+  /**
+   * The relay's events as they happen: relays switching (`relay_changed`),
+   * voltage events (`power_quality_event`) and power-ups and clock changes
+   * (`device_event`):
+   *
+   * ```js
+   * for await (const event of relay.events()) {
+   *   if (event.type === 'relay_changed') {
+   *     for (const change of event.changes) console.log(event.time, change.channel, change.on);
+   *   }
+   * }
+   * ```
+   *
+   * The relay logs every event, so none is lost between polls, and they come
+   * in the order the relay logged them. Each event carries a `cursor`. Save the
+   * last one and pass it back as `start` after a restart to carry on where you
+   * stopped. A record the relay can't read (overwritten before it was read, or
+   * damaged) is skipped with a logged warning. Outages are handled as in watch().
+   */
+  events(options: EventsOptions = {}): AsyncIterableIterator<RelayEvent> {
+    const start = options.start === undefined ? null : asCursor(options.start);
+    const interval = checkInterval(options.intervalSeconds ?? MIN_INTERVAL_SECONDS, this.minIntervalSeconds, WHY_3S);
+    const retry = options.retry ?? true;
+    const position = start === null ? null : { EVENTS: start.system, EVEPQI: start.powerQuality };
+    return stoppable((stop) => this.eventStream(position, interval, retry, stop));
+  }
+
   /** One command at a time, so commands and their confirmations don't interleave. */
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
     const run = this.commandQueue.then(work);
@@ -261,6 +356,144 @@ export class SmartRelay {
       }
       await sleep(this.confirmIntervalMs);
     }
+  }
+
+  private async *readings(intervalSeconds: number, retry: boolean, stop: Stop): AsyncGenerator<RelayReading, void> {
+    const outage = new Outage(this.host, 'readings', this.logger);
+    const schedule = new Schedule(intervalSeconds * 1000);
+    let last: number | null = null;
+    while (!stop.stopped) {
+      let reading: RelayReading | null = null;
+      try {
+        reading = await this.read();
+      } catch (error) {
+        if (!retry || !isTransient(error)) throw error;
+        outage.failed(error, intervalSeconds);
+      }
+      if (reading !== null) {
+        outage.recovered();
+        if (reading.time.getTime() !== last || reading.stale) {
+          last = reading.time.getTime();
+          if (stop.stopped) return;
+          yield reading;
+        }
+      }
+      await schedule.wait(stop);
+    }
+  }
+
+  private async *eventStream(
+    start: Record<v1.LogName, number> | null,
+    intervalSeconds: number,
+    retry: boolean,
+    stop: Stop,
+  ): AsyncGenerator<RelayEvent, void> {
+    const outage = new Outage(this.host, 'events', this.logger);
+    const schedule = new Schedule(intervalSeconds * 1000);
+    let position = start;
+    while (!stop.stopped) {
+      try {
+        const counts = v1.recordCounts(await this.call(v1.INFO_PAGE));
+        position ??= { ...counts }; // begin at the end of each log: events from now on
+        for (const log of v1.LOGS) position[log] = this.resumePoint(log, position[log], counts[log]);
+        const ahead = { ...position }; // the next record to read from each log
+        const queued: Record<v1.LogName, [number, RelayEvent][]> = { EVENTS: [], EVEPQI: [] };
+        for (;;) {
+          for (const log of v1.LOGS) {
+            // Keep the next record of every log at hand, to merge them by time.
+            while (queued[log].length === 0 && ahead[log] < counts[log]) {
+              [ahead[log], queued[log]] = await this.readBatch(log, ahead[log], counts[log]);
+            }
+          }
+          const ready = v1.LOGS.filter((log) => queued[log].length > 0);
+          if (ready.length === 0) break;
+          let log = ready[0] as v1.LogName;
+          for (const other of ready) {
+            if ((queued[other][0] as [number, RelayEvent])[1].time < (queued[log][0] as [number, RelayEvent])[1].time) {
+              log = other;
+            }
+          }
+          const [, event] = queued[log].shift() as [number, RelayEvent];
+          for (const name of v1.LOGS) position[name] = queued[name][0]?.[0] ?? ahead[name];
+          if (stop.stopped) return;
+          yield { ...event, cursor: { system: position.EVENTS, powerQuality: position.EVEPQI } };
+        }
+        Object.assign(position, ahead); // past any records that were skipped at the end
+        outage.recovered();
+      } catch (error) {
+        if (!retry || !isTransient(error)) throw error;
+        outage.failed(error, intervalSeconds);
+      }
+      await schedule.wait(stop);
+    }
+  }
+
+  /** Up to EVENT_BATCH records of a log from index `first`: the next index, and the events read. */
+  private async readBatch(log: v1.LogName, first: number, end: number): Promise<[number, [number, RelayEvent][]]> {
+    let index = first;
+    const found: [number, RelayEvent][] = [];
+    while (index < end && index < first + EVENT_BATCH) {
+      const event = await this.readRecord(log, index);
+      if (event !== null) found.push([index, event]);
+      index += 1;
+    }
+    return [index, found];
+  }
+
+  /**
+   * One record, tried three times. null when the record itself can't be read
+   * (overwritten meanwhile, or damaged), so the stream skips it instead of
+   * stopping there for good. A relay that can't read its logs at all just now
+   * rejects with DeviceBusyError, so the stream tries again later from the same record.
+   */
+  private async readRecord(log: v1.LogName, index: number): Promise<RelayEvent | null> {
+    const name = LOG_NAMES[log];
+    let problem: Error | null = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) await sleep(this.recordRetryDelayMs * attempt);
+      let answer: unknown;
+      try {
+        answer = await this.call(v1.readRecord(log, index));
+      } catch (error) {
+        // Anything else, such as a firmware without this request: waiting won't help.
+        if (!(error instanceof NoDataError) && v1.recordFault(error) === null) throw error;
+        problem = error as Error;
+        continue;
+      }
+      try {
+        return relayEvent(log, answer);
+      } catch (error) {
+        if (!(error instanceof DeviceError)) throw error;
+        problem = error; // the same record decodes the same way: no point reading it again
+        break;
+      }
+    }
+    if (v1.recordFault(problem) === 'unanswered') {
+      throw new DeviceBusyError(`The relay couldn't read record ${index} of its ${name} just now.`, { cause: problem });
+    }
+    this.logger.warn(`${this.host}: skipped record ${index} of the ${name}, which can't be read: ${problem?.message}`);
+    return null;
+  }
+
+  /** Where to read a log from: `position`, unless those records are gone or the log is shorter. */
+  private resumePoint(log: v1.LogName, position: number, count: number): number {
+    const oldest = Math.max(0, count - v1.LOG_SIZE[log]); // the logs are circular: older records are overwritten
+    const name = LOG_NAMES[log];
+    if (position > count) {
+      this.logger.warn(
+        `${this.host}: the ${name} has ${count} records, fewer than the cursor expects (${position}): the relay ` +
+          'may have been reset or replaced. Reading it from its oldest record.',
+      );
+      return oldest;
+    }
+    if (position < oldest) {
+      if (position > 0) {
+        // 0 asks for everything the relay keeps, so nothing is lost.
+        this.logger.warn(`${this.host}: ${oldest - position} records of the ${name} were overwritten before they were read.`);
+      }
+      return oldest;
+    }
+    return position;
   }
 
   private call(request: v1.Request): Promise<unknown> {

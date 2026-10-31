@@ -466,7 +466,8 @@ class RelayDevice(Device):
         damage ([{"log": "EVENTS", "index": 3}]: those records fail their
         checksum); unanswered (the next n record reads fail as if the
         measuring chip didn't answer); log_sizes ({log: records kept});
-        passcode; data_state; apply_delay; file_read_time; clear_commands."""
+        passcode; data_state; apply_delay; file_read_time; refresh (seconds between
+        new readings); clear_commands."""
         super().control(actions)
         with self.lock:
             if "unanswered" in actions:
@@ -505,7 +506,7 @@ class RelayDevice(Device):
             for name in ("passcode", "data_state"):
                 if name in actions:
                     setattr(self, name, actions[name])
-            for name in ("apply_delay", "file_read_time"):
+            for name in ("apply_delay", "file_read_time", "refresh"):
                 if name in actions:
                     setattr(self, name, float(actions[name]))
             if actions.get("clear_commands"):
@@ -692,7 +693,8 @@ class Handler(BaseHTTPRequestHandler):
         device = self.server.device
         with device.lock:
             # "now" is the clock of the commands' "at", for tests in another process.
-            return dict(device.state(), max_in_flight=device.max_in_flight, now=round(time.monotonic(), 3))
+            state = dict(device.state(), in_flight=device.in_flight, max_in_flight=device.max_in_flight)
+            return dict(state, now=round(time.monotonic(), 3))
 
     def _reply(self, status: int, payload: Any) -> None:
         if isinstance(payload, (dict, list)):
