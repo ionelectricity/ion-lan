@@ -40,6 +40,7 @@ from .models import (
     TariffReading,
 )
 from .relay import AsyncSmartRelay
+from .sync import HANblue, SmartRelay
 
 __all__ = [
     "AsyncHANblue",
@@ -55,6 +56,7 @@ __all__ = [
     "DeviceEventKind",
     "EventCursor",
     "EventLog",
+    "HANblue",
     "HANblueInfo",
     "IonLanError",
     "MeterReading",
@@ -69,6 +71,7 @@ __all__ = [
     "RelayMode",
     "RelayReading",
     "RelayVariant",
+    "SmartRelay",
     "TariffReading",
     "TimetableModeError",
     "TLSError",
