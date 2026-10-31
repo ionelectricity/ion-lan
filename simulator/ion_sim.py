@@ -691,7 +691,8 @@ class Handler(BaseHTTPRequestHandler):
     def _sim_state(self) -> Dict[str, Any]:
         device = self.server.device
         with device.lock:
-            return dict(device.state(), max_in_flight=device.max_in_flight)
+            # "now" is the clock of the commands' "at", for tests in another process.
+            return dict(device.state(), max_in_flight=device.max_in_flight, now=round(time.monotonic(), 3))
 
     def _reply(self, status: int, payload: Any) -> None:
         if isinstance(payload, (dict, list)):

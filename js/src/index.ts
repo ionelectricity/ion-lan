@@ -40,5 +40,8 @@ export type {
   RelayReading,
   TariffReading,
 } from './models';
+export { COMMAND_TIMEOUT_SECONDS, SmartRelay } from './relay';
+export type { Channels, CommandOptions } from './relay';
+export type { CertSource, ConnectionOptions } from './transport';
 
 export { VERSION as version } from './version';
