@@ -235,14 +235,14 @@ python3 python/examples/read_relay.py 127.0.0.1:8080
 
 ## Examples
 
-[examples/](examples/) has small programs that run as they are:
+[examples/](https://github.com/ionelectricity/ion-lan/tree/main/python/examples) has small programs that run as they are:
 
 | Example | What it does |
 |---|---|
-| [read_relay.py](examples/read_relay.py) | Prints the relay's details and a table of its channels |
-| [switch_channel.py](examples/switch_channel.py) | Puts a channel in manual mode and switches it on or off |
-| [log_events.py](examples/log_events.py) | Prints the relay's events, and carries on where it stopped after a restart |
-| [watch_hanblue.py](examples/watch_hanblue.py) | Prints each new meter reading of a HANblue |
+| [read_relay.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/read_relay.py) | Prints the relay's details and a table of its channels |
+| [switch_channel.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/switch_channel.py) | Puts a channel in manual mode and switches it on or off |
+| [log_events.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/log_events.py) | Prints the relay's events, and carries on where it stopped after a restart |
+| [watch_hanblue.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/watch_hanblue.py) | Prints each new meter reading of a HANblue |
 
 ## What the library covers
 
@@ -258,8 +258,8 @@ python3 -m venv .venv && .venv/bin/pip install -e . pytest anyio
 .venv/bin/python -m pytest
 ```
 
-The tests start the simulator on local ports and make throwaway certificates with the `openssl` command. They also check the shared fixtures in [../fixtures](../fixtures), which the JavaScript package decodes the same way.
+The tests start the simulator on local ports and make throwaway certificates with the `openssl` command. They also check the shared fixtures in the [fixtures](https://github.com/ionelectricity/ion-lan/tree/main/fixtures) folder at the repository root, which the JavaScript package decodes the same way.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/ionelectricity/ion-lan/blob/main/python/LICENSE).

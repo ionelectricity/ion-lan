@@ -273,14 +273,14 @@ node examples/read-relay.js 127.0.0.1:8080
 
 ## Examples
 
-[examples/](examples/) has small programs that run as they are: in a checkout after `npm run build`, or copied into a project that has the package installed.
+[examples/](https://github.com/ionelectricity/ion-lan/tree/main/js/examples) has small programs that run as they are: in a checkout after `npm run build`, or copied into a project that has the package installed.
 
 | Example | What it does |
 |---|---|
-| [read-relay.js](examples/read-relay.js) | Prints the relay's details and a table of its channels |
-| [switch-channel.js](examples/switch-channel.js) | Puts a channel in manual mode and switches it on or off |
-| [log-events.js](examples/log-events.js) | Prints the relay's events, and carries on where it stopped after a restart |
-| [watch-hanblue.js](examples/watch-hanblue.js) | Prints each new meter reading of a HANblue |
+| [read-relay.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/read-relay.js) | Prints the relay's details and a table of its channels |
+| [switch-channel.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/switch-channel.js) | Puts a channel in manual mode and switches it on or off |
+| [log-events.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/log-events.js) | Prints the relay's events, and carries on where it stopped after a restart |
+| [watch-hanblue.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/watch-hanblue.js) | Prints each new meter reading of a HANblue |
 
 ## What the library covers
 
@@ -296,8 +296,8 @@ npm install
 npm test
 ```
 
-`npm test` builds the package, checks its type declarations against [test/typings.ts](test/typings.ts), and runs the tests with Node's test runner. The tests start the Python simulator on local ports (`python3`, or the interpreter named in the `PYTHON` environment variable) and make throwaway certificates with the `openssl` command. They also check the shared fixtures in [../fixtures](../fixtures), which the Python package decodes the same way.
+`npm test` builds the package, checks its type declarations against [test/typings.ts](https://github.com/ionelectricity/ion-lan/blob/main/js/test/typings.ts), and runs the tests with Node's test runner. The tests start the Python simulator on local ports (`python3`, or the interpreter named in the `PYTHON` environment variable) and make throwaway certificates with the `openssl` command. They also check the shared fixtures in the [fixtures](https://github.com/ionelectricity/ion-lan/tree/main/fixtures) folder at the repository root, which the Python package decodes the same way.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/ionelectricity/ion-lan/blob/main/js/LICENSE).
