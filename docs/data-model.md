@@ -1,6 +1,6 @@
 # Data model
 
-What the Python package `ion-lan` and the npm package `@ionelectricity/lan` return, field by field, for both languages at once. From the same device answer, both packages return the same values: the [fixtures](../fixtures) check this in both test suites.
+What the Python package `ion-lan` and the npm package `@ionelectricity/lan` return, field by field, for both languages at once. From the same device answer, both packages return the same values: the [fixtures](../fixtures) check this in both test suites. Later versions may add fields and values, as [compatibility.md](compatibility.md) explains.
 
 ## Conventions
 

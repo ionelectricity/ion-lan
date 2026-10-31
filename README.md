@@ -59,7 +59,7 @@ They return the same values, which [docs/data-model.md](docs/data-model.md) list
 | [js/](js/) | The npm package `@ionelectricity/lan`, written in TypeScript, with its tests and examples |
 | [simulator/](simulator/) | A simulator of both devices, built on Python's standard library, which both test suites use |
 | [fixtures/](fixtures/) | Device answers, with the values both packages must decode from them |
-| [docs/](docs/) | What the packages return, for both languages at once |
+| [docs/](docs/) | What the packages return, in both languages at once ([data-model.md](docs/data-model.md)), and what may change between versions ([compatibility.md](docs/compatibility.md)) |
 
 ## Trying it without a device
 
