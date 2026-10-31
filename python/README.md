@@ -88,13 +88,16 @@ from ion_lan import RelayMode
 relay.set_mode(RelayMode.MANUAL, 2)      # channel 2 now takes commands
 relay.turn_on(2)                         # returns once the relay reports channel 2 on
 relay.turn_off(2)
-relay.switch({1: False, 2: True})        # several channels at once, on a four-channel relay
 relay.set_mode(RelayMode.TIMETABLE, 2)   # back to the timetable, and to the timetable's state
+
+relay.set_mode(RelayMode.MANUAL)         # all four channels
+relay.turn_off(1, 3)                     # several channels
+relay.switch({1: True, 4: False})        # some on and some off, on a four-channel relay
 ```
 
 Without channel numbers, `turn_on()`, `turn_off()` and `set_mode()` apply to all four channels.
 
-The relay needs 3 seconds between a mode change and a switch command. The library waits for them, so the two lines above are all you write.
+The relay needs 3 seconds between a mode change and a switch command. The library waits for them, so your code needs no pause of its own.
 
 The switch methods wait until the relay reports the new state, and return that reading. If the relay doesn't report it within `timeout` seconds (10 by default), they raise `CommandTimeoutError`. The relay keeps trying, and `read()` shows when it gets there. A channel held off by its protection is one reason this can happen.
 
