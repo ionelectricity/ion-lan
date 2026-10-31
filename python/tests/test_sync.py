@@ -5,6 +5,7 @@ from __future__ import annotations
 import _thread
 import gc
 import itertools
+import logging
 import threading
 import time
 from typing import Any, Callable, Iterator, List
@@ -107,6 +108,35 @@ def test_a_dropped_client_stops_its_thread(simulate: Simulate) -> None:
     del relay
     gc.collect()
     assert len(loop_threads()) == before
+
+
+def test_close_ends_a_stream_that_another_thread_waits_on(
+    simulate: Simulate, caplog: pytest.LogCaptureFixture
+) -> None:
+    server = simulate(device())
+    relay = relay_for(server)
+    outcome: List[BaseException] = []
+    started = threading.Event()
+
+    def follow() -> None:
+        started.set()
+        try:
+            for _ in relay.events():  # no event comes, so the thread waits between polls
+                pass
+        except BaseException as exc:
+            outcome.append(exc)
+
+    thread = threading.Thread(target=follow)
+    with caplog.at_level(logging.DEBUG, logger="asyncio"):
+        thread.start()
+        started.wait()
+        time.sleep(0.3)  # several polls
+        relay.close()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert [type(exc) for exc in outcome] == [RuntimeError]
+    assert "closed" in str(outcome[0])
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR] == []
 
 
 def test_shared_by_threads(simulate: Simulate) -> None:

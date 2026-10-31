@@ -44,6 +44,14 @@ async def _next(stream: AsyncIterator[Any]) -> Any:
         return _DONE
 
 
+async def _cancel_others() -> None:
+    """Cancel the loop's other tasks, the requests that other threads wait for, and let them end."""
+    tasks = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
 class _LoopThread:
     """An asyncio event loop in a daemon thread, started on first use."""
 
@@ -78,6 +86,7 @@ class _LoopThread:
             raise RuntimeError("A synchronous ion_lan client can't be used from its own event loop.")
         loop = self._start()
         future = asyncio.run_coroutine_threadsafe(coroutine, loop)
+        closed = False  # by close() in another thread, which cancels what waits on the loop
         try:
             while True:
                 try:
@@ -85,10 +94,16 @@ class _LoopThread:
                 except concurrent.futures.TimeoutError:
                     if future.done():  # the coroutine itself raised TimeoutError
                         raise
-                    if self._loop is not loop:  # stopped by close() in another thread
-                        raise RuntimeError("The client was closed during the request.") from None
-        except BaseException:  # Ctrl+C while waiting, for example: stop the request too
-            future.cancel()
+                    closed = self._loop is not loop
+                except concurrent.futures.CancelledError:
+                    closed = self._loop is not loop
+                    if not closed:
+                        raise
+                if closed:
+                    raise RuntimeError("The client was closed during the request.")
+        except BaseException:
+            if not closed:  # Ctrl+C while waiting, for example: stop the request too
+                future.cancel()
             raise
 
     def run_if_running(self, coroutine: Coroutine[Any, Any, Any]) -> None:
@@ -119,6 +134,9 @@ class _LoopThread:
             loop.call_soon(loop.stop)
             return
         try:
+            # First cancel what other threads still wait for, such as a stream between two
+            # polls: an async generator that is still running can't be shut down.
+            asyncio.run_coroutine_threadsafe(_cancel_others(), loop).result(timeout=5)
             asyncio.run_coroutine_threadsafe(loop.shutdown_asyncgens(), loop).result(timeout=5)
         except Exception as exc:
             log.debug("Closing the streams of an ion_lan client failed: %r", exc)
