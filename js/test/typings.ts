@@ -3,11 +3,13 @@
 
 import { HANblue, IonLanError, RelayMode, SmartRelay, TimetableModeError, version } from '@ionelectricity/lan';
 import type {
+  ChannelHarmonics,
   EventCursor,
   HANblueInfo,
   MeterReading,
   Monitor,
   RelayEvent,
+  RelayHarmonics,
   RelayInfo,
   RelayMonitorEvents,
   RelayReading,
@@ -25,6 +27,10 @@ export async function relayUsage(saved?: EventCursor): Promise<void> {
   const info: RelayInfo = await relay.info();
   const serial: string = info.serialNumber;
   const reading: RelayReading = await relay.read();
+  const harmonics: RelayHarmonics = await relay.readHarmonics();
+  const spectrum: ChannelHarmonics | undefined = harmonics.channels[0];
+  const fundamental: number | undefined = spectrum?.voltage[1];
+  void [harmonics.stale, fundamental];
   const power: number = reading.channels[0].activePower;
   const neutral: number | null = reading.neutralCurrent;
 

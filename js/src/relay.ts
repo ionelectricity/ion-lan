@@ -4,7 +4,7 @@ import type { EventEmitter } from 'node:events';
 import { performance } from 'node:perf_hooks';
 import { inspect } from 'node:util';
 
-import { relayEvent, relayInfo, relayReading, relayVariant } from './decode';
+import { relayEvent, relayHarmonics, relayInfo, relayReading, relayVariant } from './decode';
 import {
   ChannelError,
   CommandTimeoutError,
@@ -15,7 +15,7 @@ import {
   channelNames,
 } from './errors';
 import { RelayMode, RelayVariant } from './models';
-import type { EventCursor, RelayChanged, RelayEvent, RelayInfo, RelayReading } from './models';
+import type { EventCursor, RelayChanged, RelayEvent, RelayHarmonics, RelayInfo, RelayReading } from './models';
 import { Monitor } from './monitor';
 import type { Feed } from './monitor';
 import { Outage, Schedule, checkInterval, isTransient, loggerOf, stoppable } from './polling';
@@ -179,6 +179,12 @@ export class SmartRelay {
   async read(): Promise<RelayReading> {
     const variant = await this.variant();
     return relayReading(await this.call(v1.LIVE_PAGE), variant);
+  }
+
+  /** The spectrum of each channel's voltage and current: the DC component and
+   * harmonics 1 to 50, as magnitudes on the relay's own scale (see ChannelHarmonics). */
+  async readHarmonics(): Promise<RelayHarmonics> {
+    return relayHarmonics(await this.call(v1.HARMONICS_PAGE));
   }
 
   /**

@@ -104,6 +104,29 @@ export interface RelayReading {
   readonly neutralCurrent: number | null;
 }
 
+/** The spectrum of one channel's voltage and current. Each is 51 numbers:
+ * index 0 is the DC component and index n the nth harmonic, so index 1 is the
+ * fundamental. They are magnitudes on the relay's own scale, from 0 to 1, as
+ * the relay reports them. Divide by index 1 to get each harmonic as a share of
+ * the fundamental. */
+export interface ChannelHarmonics {
+  /** 1 to 4. */
+  readonly channel: number;
+  /** The voltage's spectrum. */
+  readonly voltage: readonly number[];
+  /** The current's spectrum. */
+  readonly current: readonly number[];
+}
+
+/** The harmonics of each channel, from the relay's latest spectrum. */
+export interface RelayHarmonics {
+  /** True when the relay's measurements are more than 30 seconds old, which
+   * points to a fault inside the device. */
+  readonly stale: boolean;
+  /** The four channels, in order: `channels[0]` is channel 1. */
+  readonly channels: readonly ChannelHarmonics[];
+}
+
 /** A position in the relay's two event logs: the index of the next record to
  * read from each. Save it (it's plain JSON) to resume events() where you left off. */
 export interface EventCursor {

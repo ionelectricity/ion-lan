@@ -21,6 +21,16 @@ for (const c of fixtureCases('relay-readings.json')) {
   });
 }
 
+for (const c of fixtureCases('relay-harmonics.json')) {
+  test(`relay harmonics: ${c.name}`, () => {
+    if (c.expected_error) {
+      assert.throws(() => decode.relayHarmonics(c.page), (error) => error.name === c.expected_error);
+      return;
+    }
+    assertSame(canonical(decode.relayHarmonics(c.page)), c.expected);
+  });
+}
+
 for (const c of fixtureCases('relay-events.json')) {
   test(`relay event: ${c.name}`, () => {
     assertSame(canonical(decode.relayEvent(c.log, c.record)), c.expected);

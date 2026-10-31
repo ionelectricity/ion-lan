@@ -17,6 +17,7 @@ import type {
   PowerQualityKind,
   RelayChanged,
   RelayEvent,
+  RelayHarmonics,
   RelayInfo,
   RelayMode,
   RelayReading,
@@ -27,6 +28,7 @@ import type {
 type Obj = Record<string, unknown>;
 
 export const CHANNELS = 4;
+const SPECTRUM = 51; // the DC component, then harmonics 1 to 50
 export const SYSTEM_LOG = 'EVENTS';
 export const POWER_QUALITY_LOG = 'EVEPQI';
 const LATEST_MS = 32503680000000; // 3000-01-01: later values are not clock readings
@@ -232,6 +234,28 @@ export function relayReading(page: unknown, variant: RelayVariant): RelayReading
     energyExported: sum(measured.map((c) => c.energyExported)),
     neutralCurrent: threePhase ? channels[3]!.current : null,
   };
+}
+
+function spectrum(page: Obj, key: string, where: string): number[] {
+  const values = page[key];
+  if (!Array.isArray(values) || values.length !== SPECTRUM || !values.every((v) => isNumber(v))) {
+    throw new DeviceError(`The device's ${where} isn't a list of ${SPECTRUM} numbers.`);
+  }
+  // The relay keeps each value as an unsigned 16-bit number but prints it as a signed one,
+  // so a value of 1 or more arrives 2 too low, as a negative number.
+  return (values as number[]).map((v) => (v < 0 ? v + 2 : v));
+}
+
+/** The harmonics of each channel, from the spectrum page. */
+export function relayHarmonics(page: unknown): RelayHarmonics {
+  if (!isObject(page)) throw new DeviceError("The device's harmonics are not an object.");
+  const channels = [0, 1, 2, 3].map((i) => ({
+    channel: i + 1,
+    voltage: spectrum(page, `fft_v${i}`, `voltage spectrum of channel ${i + 1}`),
+    current: spectrum(page, `fft_i${i}`, `current spectrum of channel ${i + 1}`),
+  }));
+  const meta = mapping(page._meta);
+  return { stale: typeof meta.dataState === 'string' && STALE.has(meta.dataState), channels };
 }
 
 function daysInMonth(year: number, month: number): number {

@@ -26,6 +26,7 @@ export {
   RelayVariant,
 } from './models';
 export type {
+  ChannelHarmonics,
   ChannelReading,
   DeviceEvent,
   EventCursor,
@@ -36,6 +37,7 @@ export type {
   RelayChange,
   RelayChanged,
   RelayEvent,
+  RelayHarmonics,
   RelayInfo,
   RelayReading,
   TariffReading,

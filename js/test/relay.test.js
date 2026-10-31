@@ -65,6 +65,28 @@ test('info and a reading', async (t) => {
   assert.match(require('node:util').inspect(relay), /^SmartRelay\("http:\/\/127\.0\.0\.1:\d+"\)$/);
 });
 
+test('harmonics', async (t) => {
+  const relay = connect(t, await device(t));
+  const harmonics = await relay.readHarmonics();
+  const reading = await relay.read();
+  assert.equal(harmonics.stale, false);
+  assert.deepEqual(harmonics.channels.map((c) => c.channel), [1, 2, 3, 4]);
+  for (const channel of harmonics.channels) {
+    assert.equal(channel.voltage.length, 51);
+    assert.equal(channel.current.length, 51);
+    assert.equal(channel.voltage[0], 0); // the DC component
+    assert.ok(channel.voltage[1] > 0.3 && channel.voltage[1] < 0.4, `fundamental ${channel.voltage[1]}`);
+    assert.ok(channel.voltage[3] > 0 && channel.voltage[3] < channel.voltage[1]);
+    assert.ok([...channel.voltage, ...channel.current].every((v) => v >= 0 && v < 1));
+  }
+  // Channels 3 and 4 carry no current, so their current spectrum is empty.
+  assert.deepEqual(harmonics.channels.map((c) => c.current.some((v) => v > 0)), [true, true, false, false]);
+  // The simulated spectrum carries the live page's total harmonic distortion.
+  const first = harmonics.channels[0].voltage;
+  const thd = Math.sqrt(first.slice(2).reduce((sum, v) => sum + v * v, 0)) / first[1];
+  assert.ok(Math.abs(thd - reading.channels[0].voltageThd) < 0.002, `THD ${thd}`);
+});
+
 test('switching a channel on its timetable sends nothing', async (t) => {
   const sim = await device(t);
   const relay = connect(t, sim);

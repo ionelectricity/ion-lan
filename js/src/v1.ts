@@ -23,6 +23,7 @@ const KEEP = 255; // "leave this channel's mode as it is"
 export const DEVICE_INFO: Request = ['GET', '/api/deviceInfo', undefined];
 export const INFO_PAGE: Request = ['POST', '/api/readInfo', { page: 'pageInfo' }];
 export const LIVE_PAGE: Request = ['POST', '/api/readInfo', { page: 'pageMData' }];
+export const HARMONICS_PAGE: Request = ['POST', '/api/readInfo', { page: 'pageFFTData' }];
 
 /** Where the info page counts the records written to each log since the relay was made. */
 const RECORD_COUNT_INDEX: Record<LogName, number> = { [SYSTEM_LOG]: 7, [POWER_QUALITY_LOG]: 6 };
