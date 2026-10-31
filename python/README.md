@@ -74,6 +74,18 @@ Each `ChannelReading` has: `channel` (1 to 4), `relay_on`, `mode`, `voltage`, `c
 
 `info()` returns the serial number, the variant, the firmware version, the network interfaces, whether a passcode is required, and the relay's clock.
 
+### Harmonics
+
+`read_harmonics()` returns the spectrum of each channel's voltage and current: 51 values each, the DC component and then harmonics 1 to 50.
+
+```python
+harmonics = relay.read_harmonics()
+voltage = harmonics.channel(1).voltage   # index 1 is the fundamental, index 3 the third harmonic
+print(voltage[3] / voltage[1])           # the third harmonic as a share of the fundamental
+```
+
+The values are magnitudes on the relay's own scale, from 0 to 1, as the relay reports them. Comparing them with each other, as above, doesn't depend on that scale. `harmonics.stale` is True when the relay's measurements are more than 30 seconds old.
+
 ### Three-phase relays
 
 On a three-phase relay, channels 1 to 3 measure phases L1 to L3, channel 4 measures the neutral, and one relay switches all of them. `reading.active_power` and the energy totals add up L1 to L3, and `reading.neutral_current` is the current in the neutral. Switch it with `turn_on()` and `turn_off()` without channel numbers. `relay.variant()` tells the two kinds apart.

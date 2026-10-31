@@ -91,6 +91,27 @@ One of a reading's four `channels`.
 | `voltage_thd` | `voltageThd` | number | Total harmonic distortion of the voltage, as a ratio |
 | `current_thd` | `currentThd` | number | Total harmonic distortion of the current, as a ratio |
 
+### RelayHarmonics
+
+What `read_harmonics()` (`readHarmonics()` in JavaScript) returns: the spectrum of each channel's voltage and current.
+
+| Python | JavaScript | Type | Meaning |
+|---|---|---|---|
+| `stale` | `stale` | boolean | True when the relay's measurements are more than 30 seconds old, which points to a fault inside the relay |
+| `channels` | `channels` | list of 4 `ChannelHarmonics` | In order: the first is channel 1. Python also has `harmonics.channel(n)` |
+
+### ChannelHarmonics
+
+| Python | JavaScript | Type | Meaning |
+|---|---|---|---|
+| `channel` | `channel` | integer | 1 to 4 |
+| `voltage` | `voltage` | list of 51 numbers | The voltage's spectrum |
+| `current` | `current` | list of 51 numbers | The current's spectrum |
+
+Index 0 of each list is the DC component, and index n is harmonic n, so index 1 is the fundamental. The values are magnitudes on the relay's own scale, from 0 to 1, as the relay reports them. Divide by index 1 to get each harmonic as a share of the fundamental, the way limits for harmonics are usually given.
+
+<!-- TODO(sampaio96): say what the relay's spectrum scale is relative to, and give the values in V and A if it allows. -->
+
 ### Events
 
 What `events()` yields, in the order the relay logged them. In JavaScript, `monitor()` emits them too. There are three kinds, told apart by `type`; in Python, `isinstance()` works as well. Every event has these fields:

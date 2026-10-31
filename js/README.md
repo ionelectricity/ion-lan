@@ -85,6 +85,18 @@ Each channel has: `channel` (1 to 4), `relayOn`, `mode`, `voltage`, `current`, `
 
 `info()` resolves to the relay's `serialNumber`, `variant`, `firmwareVersion`, network `interfaces`, whether a passcode is required (`passcodeRequired`), and its `clock`.
 
+### Harmonics
+
+`readHarmonics()` resolves to the spectrum of each channel's voltage and current: 51 values each, the DC component and then harmonics 1 to 50.
+
+```js
+const harmonics = await relay.readHarmonics();
+const voltage = harmonics.channels[0].voltage;  // index 1 is the fundamental, index 3 the third harmonic
+console.log(voltage[3] / voltage[1]);           // the third harmonic as a share of the fundamental
+```
+
+The values are magnitudes on the relay's own scale, from 0 to 1, as the relay reports them. Comparing them with each other, as above, doesn't depend on that scale. `harmonics.stale` is true when the relay's measurements are more than 30 seconds old.
+
 ### Three-phase relays
 
 On a three-phase relay, channels 1 to 3 measure phases L1 to L3, channel 4 measures the neutral, and one relay switches all of them. `reading.activePower` and the energy totals add up L1 to L3, and `reading.neutralCurrent` is the current in the neutral. Switch it with `turnOn()` and `turnOff()` without channel numbers. `await relay.variant()` tells the two kinds apart: `'four_single_phase'` or `'three_phase'`.
