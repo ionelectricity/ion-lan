@@ -26,3 +26,4 @@ certs/
 .idea/
 .vscode/
 .DS_Store
+*.zip
