@@ -1,0 +1,47 @@
+"""Print an iON Smart Relay's details and a table of its four channels.
+
+    python3 read_relay.py 192.168.1.50
+    python3 read_relay.py 192.168.1.50 --passcode 01234567
+"""
+
+from __future__ import annotations
+
+import argparse
+from typing import List, Optional
+
+from ion_lan import IonLanError, SmartRelay
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("address", help="the relay's IP address, optionally with :port")
+    parser.add_argument("--passcode", help="the relay's 8-digit passcode, if it requires one")
+    args = parser.parse_args(argv)
+
+    try:
+        with SmartRelay(args.address, passcode=args.passcode) as relay:
+            info = relay.info()
+            reading = relay.read()
+    except IonLanError as error:
+        print(f"Error: {error}")
+        return 1
+
+    details = f"{info.variant.value}, firmware {info.firmware_version}"
+    print(f"Relay {info.serial_number} ({details}) at {relay.url}")
+    print(f"Measured at {reading.time:%Y-%m-%d %H:%M:%S} UTC{' (stale)' if reading.stale else ''}\n")
+    print("Channel  Relay  Mode        Voltage   Current     Power    Imported")
+    for c in reading.channels:
+        mode = c.mode.value if c.mode else "?"
+        state = "on" if c.relay_on else "off"
+        print(
+            f"{c.channel:>7}  {state:<5}  {mode:<9} {c.voltage:7.1f} V {c.current:7.2f} A "
+            f"{c.active_power:7.0f} W {c.energy_imported / 1000:8.1f} kWh"
+        )
+    print(f"\nTotal: {reading.active_power:.0f} W")
+    if reading.neutral_current is not None:
+        print(f"Neutral current: {reading.neutral_current:.2f} A")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
