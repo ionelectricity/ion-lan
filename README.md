@@ -43,7 +43,7 @@ for await (const event of relay.events()) console.log(event);
 
 The two packages do the same things under the same names, each in its language's style:
 
-- read the relay's measurements and the meter's readings;
+- read the relay's measurements and harmonics, and the meter's readings;
 - switch relays, with the relay's rules about modes and timing built in;
 - watch for new readings;
 - follow the relay's event log, with a cursor that picks up where a stopped program left off;

@@ -8,6 +8,7 @@ Each file holds a `cases` list. A case has the raw device response(s) and an `ex
 |---|---|
 | `relay-info.json` | Device identity, variant and clock |
 | `relay-readings.json` | Live readings of both relay variants, totals, stale data |
+| `relay-harmonics.json` | The spectrum of each channel, values of 1 or more, stale data, malformed answers |
 | `relay-events.json` | Relay changes, device events and power-quality events from the event logs |
 | `relay-errors.json` | Error answers and the exception each one becomes |
 | `hanblue-readings.json` | Meter readings, three-phase and single-phase, with fields missing |
