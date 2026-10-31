@@ -8,12 +8,10 @@ const { test } = require('node:test');
 const { DeviceConnectionError, RelayMode, SmartRelay } = require('../dist/index.js');
 const { LOG_SIZE } = require('../dist/v1.js');
 const { loggerOf } = require('../dist/polling.js');
+const { sleep, take, until, within } = require('./async');
 const { HOST, simulate } = require('./sim');
 
 const TICK = 0.05; // seconds: the polling interval in these tests, shortened from 3 s
-const TIMEOUT = Symbol('timeout');
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function device(t, options = {}) {
   const sim = await simulate({ refresh: 0.1, applyDelay: 0.1, ...options });
@@ -30,42 +28,6 @@ function connect(t, sim) {
   relay.recordRetryDelayMs = 10;
   t.after(() => relay.close());
   return { relay, messages };
-}
-
-/** A promise, or a rejection after `ms`. */
-async function within(promise, ms = 3000) {
-  let timer;
-  const late = new Promise((resolve) => (timer = setTimeout(resolve, ms, TIMEOUT)));
-  const result = await Promise.race([promise, late]);
-  clearTimeout(timer);
-  if (result === TIMEOUT) throw new Error(`nothing within ${ms} ms`);
-  return result;
-}
-
-/** The next `count` items of a stream, or fewer if `ms` pass first. A timeout ends the stream. */
-async function take(stream, count, ms = 3000) {
-  const items = [];
-  const deadline = performance.now() + ms;
-  while (items.length < count) {
-    let result;
-    try {
-      result = await within(stream.next(), Math.max(deadline - performance.now(), 0));
-    } catch {
-      await stream.return();
-      break;
-    }
-    if (result.done) break;
-    items.push(result.value);
-  }
-  return items;
-}
-
-async function until(condition, ms = 3000) {
-  const deadline = performance.now() + ms;
-  while (!(await condition())) {
-    assert.ok(performance.now() < deadline, 'timed out');
-    await sleep(10);
-  }
 }
 
 const where = (events) => events.map((e) => [e.log, e.index]);

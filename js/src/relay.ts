@@ -16,7 +16,7 @@ import {
 import { RelayMode, RelayVariant } from './models';
 import type { EventCursor, RelayEvent, RelayInfo, RelayReading } from './models';
 import { Outage, Schedule, checkInterval, isTransient, loggerOf, stoppable } from './polling';
-import type { ClientOptions, Logger, Stop } from './polling';
+import type { ClientOptions, Logger, Stop, WatchOptions } from './polling';
 import { Transport, sleep } from './transport';
 import * as v1 from './v1';
 
@@ -30,14 +30,6 @@ export const MIN_INTERVAL_SECONDS = 3;
 const WHY_3S = 'the relay refreshes its data every 3 s';
 const EVENT_BATCH = 16; // records read ahead from each log
 const LOG_NAMES: Record<v1.LogName, string> = { EVENTS: 'system event log', EVEPQI: 'power-quality log' };
-
-/** Options of watch(). */
-export interface WatchOptions {
-  /** Seconds between readings, at least 3 (the default): the relay refreshes its measurements every 3 seconds. */
-  intervalSeconds?: number;
-  /** false rejects on connection and busy errors instead of trying again. */
-  retry?: boolean;
-}
 
 /** Options of events(). */
 export interface EventsOptions extends WatchOptions {

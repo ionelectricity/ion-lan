@@ -15,18 +15,28 @@ export interface Logger {
   info?(message: string): void;
 }
 
-/** Options of `new SmartRelay()` and `new HANblue()`. */
+/** Options of `new SmartRelay()`. */
 export interface ClientOptions extends ConnectionOptions {
   /** Where to report problems the client works around. By default warnings
    * go to `console.warn`; `null` keeps quiet. */
   logger?: Logger | null;
 }
 
+/** Options of watch() and events(). */
+export interface WatchOptions {
+  /** Seconds between polls. For a relay, at least 3 (the default): it
+   * refreshes its measurements every 3 seconds. For a HANblue, 60 by
+   * default and at least 10: it reads the meter at most every 10 seconds. */
+  intervalSeconds?: number;
+  /** false rejects on connection and busy errors instead of trying again. */
+  retry?: boolean;
+}
+
 const QUIET: Logger = { warn: () => undefined };
 const DEFAULT_LOGGER: Logger = { warn: (message) => console.warn(`ion-lan: ${message}`) };
 
 /** @internal The logger a client uses, from its options. */
-export function loggerOf(options: ClientOptions): Logger {
+export function loggerOf(options: { logger?: Logger | null }): Logger {
   const { logger } = options;
   if (logger === null) return QUIET;
   if (logger === undefined) return DEFAULT_LOGGER;

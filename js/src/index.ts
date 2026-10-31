@@ -41,8 +41,10 @@ export type {
   TariffReading,
 } from './models';
 export { COMMAND_TIMEOUT_SECONDS, MIN_INTERVAL_SECONDS, SmartRelay } from './relay';
-export type { Channels, CommandOptions, EventsOptions, WatchOptions } from './relay';
-export type { ClientOptions, Logger } from './polling';
+export type { Channels, CommandOptions, EventsOptions } from './relay';
+export { HANBLUE_DEFAULT_INTERVAL_SECONDS, HANBLUE_MIN_INTERVAL_SECONDS, HANblue } from './hanblue';
+export type { HANblueOptions } from './hanblue';
+export type { ClientOptions, Logger, WatchOptions } from './polling';
 export type { CertSource, ConnectionOptions } from './transport';
 
 export { VERSION as version } from './version';
