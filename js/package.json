@@ -1,0 +1,53 @@
+{
+  "name": "@ionelectricity/lan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-network client for the iON Smart Relay and the HANblue meter reader",
+  "license": "MIT",
+  "keywords": [
+    "ion",
+    "smart relay",
+    "energy",
+    "energy meter",
+    "smart meter",
+    "iot",
+    "lan"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ionelectricity/ion-lan.git",
+    "directory": "js"
+  },
+  "bugs": {
+    "url": "https://github.com/ionelectricity/ion-lan/issues"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
+    "pretest": "npm run build",
+    "test": "node --test test/*.test.js",
+    "prepack": "npm run clean && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "typescript": "^5.4.0"
+  }
+}
