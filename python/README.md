@@ -47,7 +47,7 @@ relay = SmartRelay("192.168.1.50", verify=False)          # HTTPS without checki
 ```
 
 - **Passcode**: the relay's 8-digit passcode, as a string, so leading zeros are kept.
-- **ca_cert**: the certificate authority that signed the relay's HTTPS certificate, as a file path or as PEM text. The client checks the relay's certificate against it. It doesn't check the host name, because the relay is reached by its IP address. Without `ca_cert`, the certificate must be trusted by your computer, and a relay with its factory certificate isn't: the error message then says what to pass.
+- **ca_cert**: the certificate authority that signed the relay's HTTPS certificate, as a file path or as PEM text. The client checks the relay's certificate against it. It doesn't check the host name, because the relay is reached by its IP address. Without `ca_cert`, the certificate must be trusted by your computer, and a relay with its factory certificate isn't: the error message then says what to pass. TODO(sampaio96): say where installers get the CA file and client certificates.
 - **client_cert** and **client_key**: a client certificate and its private key, as file paths or PEM text, for a relay that only accepts clients with a certificate (mutual TLS). Leave out `client_key` when the key is in the certificate's file.
 - **timeout**: seconds to wait for each answer, 10 by default.
 
@@ -259,4 +259,4 @@ The tests start the simulator on local ports and make throwaway certificates wit
 
 ## Licence
 
-TODO(sampaio96): choose a licence before publishing.
+MIT. See [LICENSE](LICENSE).
