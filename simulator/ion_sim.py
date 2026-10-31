@@ -668,10 +668,10 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length > 0 else b""
         if path == "/__sim/state" and method == "GET":
-            return self._reply(200, device.state())
+            return self._reply(200, self._sim_state())
         if path == "/__sim/control" and method == "POST":
             device.control(parse_json(body))
-            return self._reply(200, device.state())
+            return self._reply(200, self._sim_state())
         with device.lock:
             device.in_flight += 1
             device.max_in_flight = max(device.max_in_flight, device.in_flight)
@@ -687,6 +687,11 @@ class Handler(BaseHTTPRequestHandler):
             with device.lock:
                 device.in_flight -= 1
         self._reply(status, payload)
+
+    def _sim_state(self) -> Dict[str, Any]:
+        device = self.server.device
+        with device.lock:
+            return dict(device.state(), max_in_flight=device.max_in_flight)
 
     def _reply(self, status: int, payload: Any) -> None:
         if isinstance(payload, (dict, list)):
@@ -795,6 +800,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--cert", help="serve HTTPS with this certificate (PEM)")
     parser.add_argument("--key", help="the private key of --cert (PEM)")
     parser.add_argument("--client-ca", help="require client certificates signed by this CA (mTLS)")
+    parser.add_argument("--tls13", action="store_true", help="allow TLS 1.3 (the devices speak TLS 1.2)")
     parser.add_argument("--verbose", action="store_true", help="log every request")
     args = parser.parse_args(argv)
     if bool(args.cert) != bool(args.key):
@@ -807,7 +813,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         device = RelayDevice(args.variant, args.passcode, args.refresh or 3.0, args.apply_delay)
     else:
         device = HANblueDevice(args.phases, args.refresh or 60.0)
-    tls = tls_context(args.cert, args.key, args.client_ca) if args.cert else None
+    if args.tls13 and not args.cert:
+        parser.error("--tls13 needs --cert and --key")
+    tls = tls_context(args.cert, args.key, args.client_ca, args.tls13) if args.cert else None
     server = SimServer(device, args.host, args.port, tls, args.verbose)
 
     def on_sigterm(signum: int, frame: Any) -> None:
