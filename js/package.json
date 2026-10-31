@@ -42,7 +42,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
-    "pretest": "npm run build",
+    "check-types": "tsc -p test/tsconfig.json",
+    "pretest": "npm run build && npm run check-types",
     "test": "node --test test/*.test.js",
     "prepack": "npm run clean && npm run build"
   },
