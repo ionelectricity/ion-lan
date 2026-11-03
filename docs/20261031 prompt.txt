@@ -1,0 +1,63 @@
+Hi. We have two products that have LAN APIs. They also have Cloud APIs, which is off-scope.
+Your goal is to create a Pip pkg and an NPM pkg for these products.
+Then you will see we already have drivers for our products that could transition to using that package.
+In the future, if we improve our LAN API, the driver pkg gets updated, but the code for the IIoT and BMS driver stays the same, as the interface used by the driver pkg is unchanged.
+If you find it good to create PROTOBUF, you can go ahead.
+
+The two products we have are a smart relay and a smart meter reader.
+
+We already have some schemas here:
+smart relay (4 channels):
+- /Users/gsampaio/Programming/HAN/han_blue/schemas
+- /Users/gsampaio/Programming/ESP32/semitronica/HanBreaker/schemas
+smart meter reader:
+- /Users/gsampaio/Programming/ESP32/semitronica/HANBLUE_CENTRAL/schemas
+
+the devices are configurable which makes it a little complex. the smart meter reader is generally ok. the smart relay is more complex as it has two variants, 3-phase and 4 x 1-phase. both can be configured as HTTP and HTTPS and it is hard to know which.
+it is usually better to use the IP than the mDNS, as mDNS can break. both support mDNS though.
+the dev may need to configure stuff like "is it https". snippets can help.
+
+brand names:
+- meter reader: the brand name is HANblue; don't use "Central" anywhere.
+- smart relay: never say HANbreaker. it is iON Smart Relay.
+
+the ESP32 code is all here:
+- /Users/gsampaio/Programming/ESP32/semitronica/HanBreaker
+- /Users/gsampaio/Programming/ESP32/semitronica/HANBLUE_CENTRAL
+but the devices are continuously updating.
+
+we also have a Dart LAN client here:
+- /Users/gsampaio/Programming/HAN/han_blue/lib/lan
+
+
+the schemas for the ion smart relay follow some random conventions. we try to use SI units, and that sounds best. the schemas for the hanblue are much more standard because they use matter. matter uses ints (never floats), which means it doesn't use SI. if you want to standardize everything on SI, that's ok with me.
+
+some parts of the LAN API on the ion smart relay are currently very ugly. the set relay command is very ugly because it uses bit masks. I would hold off implementing it in the pip/npm package until a new API v2 is released. however, since the code is already added to some IIoT drivers we have, it's easy to add it.
+however, your interface to the developer needs to be super clean! you don't need to worry about HTTP error codes, but your code might potentially be even more complex, because you need different types of exceptions.
+in the future, we will release a new API v2. (see: https://github.com/semitronica/HanBreaker/issues/43, and see everything inside '/Volumes/AI Analysis (Offline)/Notion Backup/iON Intelligent Electricity/@semitronica/HANbreaker/HANbreaker Relays API V2/'.) that means we will update the pip and npm packages. however, the integrations that use our package will naturally be upgraded to use the new API v2. furthermore, the code of these integrations will not need to change, because your API is better.
+
+for example, you should already create a system to regularly poll the device every N seconds (min. 3). once we release websocket, your python and js code will be simpler, but users won't even know. you can also create code to implement a "tread" that only produces asynchronous events once relays turn on/off, by constantly polling the indices on the "events" table, and checking for changes there.
+
+you should also support mTLS, which requires the users to upload certificates to the code. you can see in the HanBreaker code we support this but do not currently use it. in the future, hanblue-central may use it too.
+
+you shouldn't implement the whole API. certain parts should be left off, namely: 1. bluetooth and wi-fi provisioning, 2. the weird parts of the relay_config API, 3. GET methods that show private keys, 4. methods for fw update and device/factory reset, 5. MBRQ (our proprietary modbus interface), 6. configuring MQTT, 7. others you may find better to leave hidden. you should also respect our flow, for example, you cannot turn a relay on in one step if the device is in "timetable mode". the user needs to run two commands with a 3sec sleep in between. in the future, however, we will allow timetable overrides!
+
+I mentioned protobuf because it might help standardize and document code and var names across JS and Python. and because it would be one extra driver for people developing APIs in other languages. however, it might be completely unnecessary.
+The json schemas may help you a lot, actually. But they shouldn't be made public. we'll decide what we do make public in the future. for example, enableRelayCommand will never be made public; only API v2 will.
+
+these two packages will be made public on our github org, ionelectricity. make sure they're well documented.
+
+what comes after this:
+1. update existing drivers to use these packages.
+  - /Users/gsampaio/Programming/WebstormProjects/ion-smart-relay-fuxa
+  - /Users/gsampaio/Programming/WebstormProjects/ion-smart-relay-node-red-driver
+  - /Users/gsampaio/Programming/PyCharm/ion-smart-contactor-opc-ua-driver
+  (You will likely need to download the source code for these projects in order to develop for them.)
+2. update documentation to include these new packages: /Users/gsampaio/Programming/WebstormProjects/ion-mintlify
+3. if you have time, develop other high-value drivers for our product. we already have influxDB and grafana. here are some valuable ideas. you can implement most of them, but skip those that require node-red and MQTT:
+  1. /Volumes/AI Analysis (Offline)/Notion Backup/iON Intelligent Electricity/@semitronica/HANbreaker/HANbreaker Drivers for Automation Platforms (e.g. SNMP v2cv3 server, ioBrokers, ThingsBoard, Homey Driver, Tridium Niagara, HASS, etc)
+  2. '/Volumes/AI Analysis (Offline)/Notion Backup/iON Intelligent Electricity/AI Electrical Panel/AI Electrical Panel/Inductive Automation Module Showcase - 3eceadd4920b80258a59c9c98db0a14d.md'
+  3. 1. Standard `telegraf.conf` template (pull method, inputs.http)
+
+
+
