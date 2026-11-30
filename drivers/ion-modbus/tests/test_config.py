@@ -46,7 +46,6 @@ def test_defaults_and_every_option(tmp_path: Path) -> None:
     https = on
     passcode = 01234567
     ca_cert = ca.pem
-    verify = off
     client_cert = client.pem
 
     [hanblue meter]
@@ -58,7 +57,7 @@ def test_defaults_and_every_option(tmp_path: Path) -> None:
     assert config.server == ServerSettings("0.0.0.0", 1502, True, 5.0, 60.0)
     garage, meter = config.devices
     assert garage == RelaySettings(
-        "Relay garage", 7, "192.168.1.51:8443", None, True, "01234567", str(tmp_path / "ca.pem"), False,
+        "Relay garage", 7, "192.168.1.51:8443", None, True, "01234567", str(tmp_path / "ca.pem"), True,
         str(tmp_path / "client.pem"), None,
     )
     assert "01234567" not in repr(garage)  # passcodes stay out of logs
@@ -90,6 +89,10 @@ RELAY = "[relay 1]\nunit = 1\naddress = 192.0.2.1\n"
         (RELAY + "port = 70000\n", "[relay 1]: port must be a whole number from 1 to 65535"),
         (RELAY + "ca_cert = nowhere.pem\n", "[relay 1]: ca_cert: there is no file at"),
         (RELAY + "[relay 2]\nunit = 1\naddress = x\n", "[relay 2]: unit 1 is already the unit of [relay 1]"),
+        (RELAY + "[relay 2]\nunit = 2\naddress = 192.0.2.1\n", "[relay 2]: [relay 1] is the device at this address"),
+        (RELAY + "[relay 2]\nunit = 2\naddress = HTTP://192.0.2.1/\n", "[relay 1] is the device at this address"),
+        ("[relay 1]\nunit = 1\naddress = 192.0.2.1:8080\n[hanblue 2]\nunit = 2\naddress = 192.0.2.1\nport = 8080\n",
+         "[hanblue 2]: [relay 1] is the device at this address"),
         (RELAY + "[hanblue 1]\nunit = 2\naddress = x\npasscode = 1\n", "asks for no passcode or certificate"),
         (RELAY + "[meter 1]\nunit = 2\n", "test.ini, [meter 1]: unknown section"),
         (RELAY + "[relay]\nunit = 2\n", "[relay]: unknown section"),
@@ -112,6 +115,18 @@ def test_errors(text: str, message: str) -> None:
 def test_a_client_key_needs_its_certificate(tmp_path: Path) -> None:
     (tmp_path / "client.key").write_text("")
     assert "client_key needs client_cert" in error(RELAY + "client_key = client.key\n", base=tmp_path)
+
+
+def test_a_ca_certificate_and_no_check(tmp_path: Path) -> None:
+    (tmp_path / "ca.pem").write_text("")
+    message = error(RELAY + "ca_cert = ca.pem\nverify = off\n", base=tmp_path)
+    assert "[relay 1]: ca_cert checks the relay's certificate and verify = off skips the check" in message
+
+
+def test_one_host_with_several_ports() -> None:
+    text = RELAY + "[relay 2]\nunit = 2\naddress = 192.0.2.1\nport = 8080\n"
+    text += "[relay 3]\nunit = 3\naddress = 192.0.2.1:8081\n"
+    assert [d.unit for d in parse(text).devices] == [1, 2, 3]  # different ports: different devices
 
 
 def test_files_that_cannot_be_read(tmp_path: Path) -> None:

@@ -1,8 +1,8 @@
 # ion-modbus
 
-A Modbus TCP server for iON Smart Relays and HANblue meter readers, for PLCs, SCADA systems and energy managers. Each device is a Modbus unit. The server reads the devices over the local network with [ion-lan](https://github.com/ionelectricity/ion-lan) and answers every Modbus request from the latest reading; with writes turned on, Modbus clients switch the relay groups and set their modes.
+A Modbus TCP server for iON Smart Relays and HANblue meter readers, for PLCs, SCADA systems and energy managers. Each device is a Modbus unit. The server reads the devices over the local network with [ion-lan](https://github.com/ion-intelligent-electricity/ion-lan) and answers every Modbus request from the latest reading; with writes turned on, Modbus clients switch the relay groups and set their modes.
 
-> **Modbus TCP has no authentication and no encryption.** Anyone who can reach the server's port can read every value and, with `writes = on`, switch the relays. So the server listens on 127.0.0.1, this computer only, and refuses every write until you change that. Listen on a network interface (or 0.0.0.0) only on a network that just trusted machines can reach, such as a separate VLAN for the controls or a firewall that admits only the PLC, and turn writes on only where a client must switch.
+> **Modbus TCP has no authentication and no encryption.** Anyone who can reach the server's port can read every value and, with `writes = on`, switch the relays. So the server listens on 127.0.0.1 and refuses every write until you change that; even then, every program and user on this computer can reach the port. Listen on a network interface (or 0.0.0.0) only on a network that just trusted machines can reach, such as a separate VLAN for the controls or a firewall that admits only the PLC, and turn writes on only where a client must switch. The configuration file holds relay passcodes in plain text: let only the user the server runs as read it (`chmod 600`).
 
 ## Install
 
@@ -22,11 +22,11 @@ It needs Python 3.10 or newer, as pymodbus does.
 
 ```sh
 cp config.example.ini ion-modbus.ini         # then change the devices in it
-.venv/bin/ion-modbus --check ion-modbus.ini  # says what it sets up
+.venv/bin/ion-modbus --check ion-modbus.ini  # says what it sets up, and loads the certificates
 .venv/bin/ion-modbus ion-modbus.ini          # or: .venv/bin/python -m ion_modbus ion-modbus.ini
 ```
 
-The server logs to stderr and runs until Ctrl+C or SIGTERM, so a service manager such as systemd can run it. `--log-level` takes `debug`, `info` (the default), `warning` or `error`; `--map` prints the register map below. It exits with 0 after a clean stop, 1 when it can't start (its port is taken, say) and 2 for a configuration it can't use.
+`--check` contacts no device and opens no port. The server logs to stderr and runs until Ctrl+C or SIGTERM, so a service manager such as systemd can run it. `--log-level` takes `debug`, `info` (the default), `warning` or `error`; `--map` prints the register map below. It exits with 0 after a clean stop, 1 when it can't start (its port is taken, say) and 2 for a configuration it can't use.
 
 ## Configuration
 
@@ -48,10 +48,10 @@ An INI file: a `[server]` section, and a section per device, `[relay <name>]` or
 | `https` | `auto` (the default) tries HTTPS, then plain HTTP; `on` or `off` skips that. |
 | `passcode` | The relay's 8-digit passcode, if it asks for one. It never shows in the logs. |
 | `ca_cert` | The certificate authority that signed the relay's HTTPS certificate (a PEM file). |
-| `verify` | `on` by default; `off` accepts any HTTPS certificate, for a test bench only. |
+| `verify` | `on` by default; `off` accepts any HTTPS certificate, for a test bench only, and can't go with `ca_cert`. |
 | `client_cert`, `client_key` | A client certificate and its key (PEM files), for a relay that requires one (mutual TLS). Leave out `client_key` when the key is in the certificate's file. |
 
-Certificate paths are relative to the configuration file's folder. ion-lan's README says more about [connecting to a relay](https://github.com/ionelectricity/ion-lan/tree/main/python#connecting).
+Certificate paths are relative to the configuration file's folder. ion-lan's README says more about [connecting to a relay](https://github.com/ion-intelligent-electricity/ion-lan/tree/main/python#connecting). Each device has one section: two sections with the same address and port are refused, as their commands wouldn't wait for each other.
 
 | `[hanblue <name>]` | |
 |---|---|
@@ -62,16 +62,18 @@ Certificate paths are relative to the configuration file's folder. ion-lan's REA
 
 **Reading.** Each device has a polling loop of its own, which reads it at once when the server starts and then every `relay_interval` or `hanblue_interval` seconds. A Modbus read never waits for the network: it gets the latest reading. While a device can't be read (it is off, or the passcode is wrong), its unit still answers: discrete input `reachable` reads 0, the measurements NaN, the flags 0 and the codes `none`; the serial number, firmware versions and HANblue ID keep the last values read. A relay whose measurements are stale (more than 30 s old, which points to a fault inside it) has `stale` set and its measurements read NaN, while its relay groups stay current. The log says once when a device stops answering, and once when it answers again.
 
-**Writing.** With `writes = on`, each relay group has three points to write: coil `on`, coil `release` and holding register `mode`. A write is checked at once, against the latest reading and the commands still waiting, and a write that can't be carried out gets a Modbus exception (see [Exception codes](#exception-codes)) and sends nothing to the relay. Otherwise it is answered at once, which a PLC's timeout of a second or two needs, and the relay unit carries the command out with ion-lan in the background, one command after the other, in the order they were written. The group's `command_result` register says how it went: `running`, then `done`, `refused`, `timeout` or `failed`. While a command waits or runs, coil `on` and register `mode` read what was written. A write of what a point reads already does nothing, so a PLC can write its outputs on every cycle; up to 16 commands can wait for a relay, and more answer SERVER DEVICE BUSY.
+**Writing.** With `writes = on`, each relay group has three points to write: coil `on`, coil `release` and holding register `mode`. A write is checked at once, against the latest reading and the commands still waiting, and a write that can't be carried out gets a Modbus exception (see [Exception codes](#exception-codes)) and sends nothing to the relay. Otherwise it is answered at once, which a PLC's timeout of a second or two needs, and the relay unit carries the command out with ion-lan in the background, one command after the other, in the order they were written. The group's `command_result` register says how it went: `running`, then `done`, `refused`, `timeout` or `failed`. While a command waits or runs, coil `on` and register `mode` read what was written. A write of what a point reads already sends nothing and sets `command_result` to `done`, so a PLC can write its outputs on every cycle; a write that the rules refuse, such as a switch for a group on its schedule, is refused all the same. Up to 16 commands can wait for a relay, and more answer SERVER DEVICE BUSY.
 
 The rules that every iON driver follows:
 
 - A group takes switch commands only in `manual_override`, or in a `schedule_override` that another app started. Write 2 (manual_override) to `mode` first: the switch can follow at once, as it waits for the mode change, and ion-lan keeps the 3 s the relay needs between the two. `schedule` and `managed` groups refuse switch commands.
-- A locked group (`fault`: a protection tripped; `local_control`: someone switched it by hand on the panel) takes no switch command and no mode, not even `manual_override`. Only coil `release` releases it: the group goes to `manual_override`, with its relays as they are. Check why it locked first; a protection trips for a reason. On a group that isn't locked, `release` does nothing.
+- A locked group (`fault`: a protection tripped; `local_control`: someone switched it by hand on the panel) takes no switch command and no mode, not even `manual_override`. Only coil `release` releases it: the group goes to `manual_override`, with its relays as they are. Check why it locked first; a protection trips for a reason. On a group that isn't locked, `release` does nothing, and writing 0 to it never does anything.
 - A group exists while a channel is in it, and one that doesn't exist takes no command (ILLEGAL DATA ADDRESS).
 - Installers can regroup the channels at any time. The next reading shows the new groups in `exists`, `channels` and each channel's `group` (a channel moved between two groups that both stay shows within a minute).
 
-A protection can trip between two readings, so a write can be taken for a group that locked meanwhile. When the command's turn comes the groups are read again, and the command is refused (`command_result` `refused`) without being sent. Each refusal is logged once while it stays the same for its address, so a PLC that writes every cycle doesn't fill the log.
+A protection can trip between two readings, so a write can be taken for a group that locked meanwhile. When the command's turn comes, the groups are read again: a switch or a mode for a group that is locked by then is refused (`command_result` `refused`) and not sent, and so is a release for a group that locked again, another way, since the release was written. One gap remains. ion-lan reads the groups once more right before it sends a mode, and the relay's firmware takes `manual_override` for a locked group as its release, so a protection that trips in the few milliseconds between the driver's read and ion-lan's would be released by a `mode` write of 2. Closing it needs ion-lan or the firmware: see [docs/NOTES.md](docs/NOTES.md).
+
+Each refusal is logged once while it stays the same for its address, so a PLC that writes every cycle doesn't fill the log.
 
 ## Register map
 
@@ -121,7 +123,7 @@ Group *n* (1 to 4) starts at 100 + 10 × (*n* − 1); the addresses are those of
 | Address | Name | Description |
 |---|---|---|
 | 100, 110, 120, 130 | `on` | Write 1 to switch the group on, 0 to switch it off. Reads the state the group is switched to: that of the latest command while one is waiting or under way, else the one the relay reports. |
-| 101, 111, 121, 131 | `release` | Write 1 to release a locked group: it goes to manual_override with its relays as they are. Does nothing for a group that isn't locked. Reads 0. |
+| 101, 111, 121, 131 | `release` | Write 1 to release a locked group: it goes to manual_override with its relays as they are. 1 does nothing for a group that isn't locked, and 0 nothing at all. Reads 0. |
 
 #### Input registers (function code 4)
 
@@ -265,9 +267,9 @@ A HANblue has no coils and no holding registers: reading them answers ILLEGAL DA
 |---|---|---|
 | 0 | `idle` | No command for the group since the driver started. |
 | 1 | `running` | A command written for the group is waiting or under way. |
-| 2 | `done` | The relay carried out the latest command, or there was nothing to do. |
+| 2 | `done` | The relay carried out the latest command, or the latest write found what it asked for in effect already. |
 | 3 | `refused` | The relay or the iON rules refused the latest command when its turn came: the group's mode, a lock, a mode change under way or a group that no longer exists. |
-| 4 | `timeout` | The relay took the latest command but didn't report the change within 10 s. It may still carry it out. |
+| 4 | `timeout` | The relay didn't report the change within 10 s. It may still carry the command out; or another command for the group was still under way, and this one wasn't sent. |
 | 5 | `failed` | The latest command couldn't be carried out: the relay couldn't be reached or answered with an error. |
 
 #### Device kinds
@@ -285,7 +287,7 @@ A HANblue has no coils and no holding registers: reading them answers ILLEGAL DA
 | 02 hex | ILLEGAL DATA ADDRESS | An address outside the unit's map, a write to an address that can't be written (every address of a HANblue), or a command for a relay group that doesn't exist. |
 | 03 hex | ILLEGAL DATA VALUE | A mode other than 1, 2 or 3 written to `mode`, or a malformed request. |
 | 04 hex | SERVER DEVICE FAILURE (SLAVE DEVICE FAILURE in older documents) | The iON rules refuse the command in the group's present state: a switch for a group whose mode isn't manual_override or schedule_override, or a switch or a mode for a locked group, manual_override included. |
-| 06 hex | SERVER DEVICE BUSY | Try again shortly: a mode change that the driver didn't start is under way for the group, or 16 commands are already waiting for the device. |
+| 06 hex | SERVER DEVICE BUSY | Try again shortly: the relay has a mode change under way for the group that no command waiting in the driver will finish (another app started it, or an earlier command timed out), or 16 commands are already waiting for the device. |
 | 0A hex | GATEWAY PATH UNAVAILABLE | A unit id that no device in the configuration has. |
 | 0B hex | GATEWAY TARGET DEVICE FAILED TO RESPOND | A write for a device the driver has no current reading of: it can't be reached, or the driver has just started. Reads still answer, with `reachable` 0. |
 

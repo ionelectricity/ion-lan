@@ -13,10 +13,9 @@ import errno
 import ipaddress
 import logging
 import socket
-import ssl
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
-from ion_lan import AsyncHANblue, AsyncSmartRelay
+from ion_lan import AsyncHANblue, AsyncSmartRelay, IonLanError
 from pymodbus.datastore import ModbusServerContext
 from pymodbus.pdu.device import ModbusDeviceIdentification
 from pymodbus.server import ModbusTcpServer
@@ -118,6 +117,26 @@ def hanblue_client(settings: HANblueSettings) -> AsyncHANblue:
     return AsyncHANblue(settings.address, port=settings.port)
 
 
+def make_client(
+    device: Union[RelaySettings, HANblueSettings],
+    relay: Callable[[RelaySettings], AsyncSmartRelay] = relay_client,
+    hanblue: Callable[[HANblueSettings], AsyncHANblue] = hanblue_client,
+) -> Union[AsyncSmartRelay, AsyncHANblue]:
+    """The ion-lan client of a device. It connects on its first request. ConfigError for an address, a port or
+    a certificate that ion-lan refuses."""
+    try:
+        return relay(device) if isinstance(device, RelaySettings) else hanblue(device)
+    except (IonLanError, ValueError, TypeError, OSError) as exc:  # TLSError for a certificate it can't load
+        raise ConfigError(f"[{device.section}]: {exc}") from None
+
+
+def check_clients(config: Config) -> None:
+    """Make each device's client, as the server would, without contacting the devices: ConfigError if one can't
+    be made."""
+    for device in config.devices:
+        make_client(device)
+
+
 class Service:
     """The server and the units of a configuration.
 
@@ -167,7 +186,7 @@ class Service:
         except RuntimeError as exc:
             raise StartError(f"Can't listen on {_endpoint(settings.bind, settings.port)}: {exc}") from None
         for unit in self.units.values():
-            self._tasks.append(asyncio.create_task(unit.run(), name=f"ion-modbus unit {unit.unit}"))
+            self._tasks.append(asyncio.create_task(self._supervise(unit), name=f"ion-modbus unit {unit.unit}"))
         log.info(
             "Listening for Modbus TCP on %s, writes %s, for %s.",
             _endpoint(settings.bind, self.port),
@@ -183,27 +202,45 @@ class Service:
 
     def _unit(self, device: Union[RelaySettings, HANblueSettings]) -> Unit:
         settings = self.config.server
-        try:
-            if isinstance(device, RelaySettings):
-                return RelayUnit(device, self._relay_client(device), settings.relay_interval, settings.writes)
-            return HANblueUnit(device, self._hanblue_client(device), settings.hanblue_interval, settings.writes)
-        except (ValueError, TypeError, OSError, ssl.SSLError) as exc:  # an address or a certificate ion-lan refuses
-            raise ConfigError(f"[{device.section}]: {exc}") from None
+        client = make_client(device, self._relay_client, self._hanblue_client)
+        if isinstance(device, RelaySettings):
+            return RelayUnit(device, client, settings.relay_interval, settings.writes)  # type: ignore[arg-type]
+        return HANblueUnit(device, client, settings.hanblue_interval, settings.writes)  # type: ignore[arg-type]
+
+    async def _supervise(self, unit: Unit) -> None:
+        """Run a unit's loop, and start it again should it ever stop on an error, so that the unit never
+        serves a reading that is no longer being kept up to date."""
+        while True:
+            try:
+                await unit.run()
+            except Exception:
+                log.exception(
+                    "%s: its loop stopped. It serves no values, and starts again in %g s.", unit.name, unit.interval
+                )
+                unit.lost()
+                await asyncio.sleep(unit.interval)
 
     async def stop(self) -> None:
-        """Stop polling, close the connections to the devices and stop listening."""
+        """Stop listening, then stop polling and close the connections to the devices. Commands still
+        waiting are dropped, and logged."""
+        if self._server is not None:
+            await self._server.shutdown()
+            self._server = None
+        unfinished = {unit: unit.dropped() for unit in self.units.values()}
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
         for unit in self.units.values():
+            if unfinished[unit]:
+                log.warning(
+                    "%s: stopped with these commands waiting or under way: %s.",
+                    unit.name, "; ".join(str(c) for c in unfinished[unit]),
+                )
             try:
                 await unit.aclose()
             except Exception as exc:  # closing can't fix anything any more
                 log.debug("%s: closing the connection failed: %s", unit.name, exc)
-        if self._server is not None:
-            await self._server.shutdown()
-            self._server = None
 
 
 def _endpoint(bind: str, port: int) -> str:

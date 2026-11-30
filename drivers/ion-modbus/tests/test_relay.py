@@ -167,7 +167,8 @@ async def test_switching_needs_manual_override(simulate: Simulate) -> None:
         assert await driver.registers(1, 110, holding=True) == [MANAGED]
         assert await driver.write_coil(1, 110, True) == REFUSED
         assert await driver.write_register(1, 110, MANAGED) is None  # managed already: nothing to do
-        assert await driver.result(1, 1) == await driver.result(1, 2) == IDLE
+        assert await driver.result(1, 1) == IDLE  # refused writes leave it alone
+        assert await driver.result(1, 2) == DONE  # what was written is in effect
     assert sim.commands() == []
 
 
@@ -212,9 +213,10 @@ async def test_locked_groups_take_no_command_but_their_release(simulate: Simulat
 async def test_the_release_of_a_group_that_is_not_locked_does_nothing(simulate: Simulate) -> None:
     sim = simulate("relay")
     async with serve(relay(sim)) as driver:
+        assert await driver.write_coil(1, 111, False) is None  # 0 does nothing at all
+        assert await driver.result(1, 2) == IDLE
         assert await driver.write_coil(1, 101, True) is None
-        assert await driver.write_coil(1, 101, False) is None
-        assert await driver.result(1, 1) == IDLE and await driver.registers(1, 100, holding=True) == [SCHEDULE]
+        assert await driver.result(1, 1) == DONE and await driver.registers(1, 100, holding=True) == [SCHEDULE]
     assert sim.commands() == []
 
 
@@ -287,6 +289,12 @@ async def test_a_command_that_times_out(simulate: Simulate) -> None:
         assert await driver.write_coil(1, 100, False) is None
         assert await driver.finished(1, 1) == TIMEOUT
         assert sim.state()["on"][0] is True
+        # The relay carries the command out after all; writing what the group now reads says done.
+        sim.control({"stuck": []})
+        await driver.until(lambda: driver.no_bit(1, 101))
+        assert await driver.result(1, 1) == TIMEOUT
+        assert await driver.write_coil(1, 100, False) is None
+        assert await driver.result(1, 1) == DONE and len(sim.commands()) == 2
 
 
 async def test_a_lock_the_driver_has_not_seen_yet(simulate: Simulate) -> None:
@@ -310,6 +318,34 @@ async def test_a_lock_the_driver_has_not_seen_yet(simulate: Simulate) -> None:
         assert sim.commands() == [("/api/relays/modes", {"group_1": "manual_override"})]  # nothing since
         await driver.until(lambda: _equal(driver.registers(1, 100, 2), [FAULT, 11]))  # the next reading
         assert await driver.registers(1, 110, 2) == [FAULT, 7]
+
+
+async def test_a_release_is_for_the_lock_it_was_written_for(simulate: Simulate) -> None:
+    sim = simulate("relay")
+    async with serve(relay(sim)) as driver:
+        unit = driver.service.units[1]
+        sim.control({"fault": {"1": "overvoltage", "2": "undervoltage"}})
+        await driver.until(lambda: driver.bit(1, 112))
+        # Group 1 is switched by hand on the panel, and another app releases group 2, after the driver's last
+        # reading and before the releases written then (unit.write(), without letting a reading in) get their turn.
+        sim.control({"local_control": {"1": False}})
+        sim.send("PATCH", "/api/relays/modes", {"group_2": "manual_override"})
+        assert unit.write("coils", 101, [True]) is None and unit.write("coils", 111, [True]) is None
+        assert await driver.finished(1, 1) == REFUSED_RESULT  # a lock the writer didn't see
+        assert await driver.finished(1, 2) == DONE  # nothing left to release
+        assert sim.commands() == [("/api/relays/modes", {"group_2": "manual_override"})]  # the other app's
+        assert sim.state()["modes"]["group_1"] == "local_control"
+
+
+async def test_a_command_for_a_group_that_is_regrouped_away(simulate: Simulate) -> None:
+    sim = simulate("relay")
+    async with serve(relay(sim)) as driver:
+        unit = driver.service.units[1]
+        assert unit.write("holding_registers", 130, [MANUAL_OVERRIDE]) is None
+        sim.control({"groups": [1, 2, 3, 3]})  # before the command's turn: group 4 is gone
+        assert await driver.finished(1, 4) == REFUSED_RESULT
+        await driver.until(lambda: driver.no_bit(1, 130))
+        assert sim.commands() == [] and await driver.bits(1, 0) == [True]
 
 
 async def test_commands_wait_in_a_queue_of_limited_length(simulate: Simulate, monkeypatch: Any) -> None:

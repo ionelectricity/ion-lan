@@ -80,6 +80,17 @@ def _reachable(client: ModbusTcpClient) -> bool:
     return not answer.isError() and bool(answer.bits[0])
 
 
+def test_a_certificate_that_cannot_be_loaded(tmp_path: Path) -> None:
+    (tmp_path / "ca.pem").write_text("not a certificate\n")
+    config = tmp_path / "ion-modbus.ini"
+    config.write_text(f"[server]\nport = {free_port()}\n\n[relay 1]\nunit = 1\naddress = 192.0.2.1\nca_cert = ca.pem\n")
+    for result in (run("--check", str(config)), run(str(config))):  # found by --check, before the server starts
+        assert result.returncode == 2 and result.stderr.startswith("ion-modbus: [relay 1]: Can't load the CA "), (
+            result.stderr
+        )
+        assert "Traceback" not in result.stderr
+
+
 def test_a_port_that_is_taken(tmp_path: Path) -> None:
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))

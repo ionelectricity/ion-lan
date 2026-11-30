@@ -124,11 +124,12 @@ class Result(enum.IntEnum):
 RESULT_TEXTS = {
     Result.IDLE: "No command for the group since the driver started.",
     Result.RUNNING: "A command written for the group is waiting or under way.",
-    Result.DONE: "The relay carried out the latest command, or there was nothing to do.",
+    Result.DONE: "The relay carried out the latest command, or the latest write found what it asked for in effect "
+    "already.",
     Result.REFUSED: "The relay or the iON rules refused the latest command when its turn came: the group's mode, "
     "a lock, a mode change under way or a group that no longer exists.",
-    Result.TIMEOUT: "The relay took the latest command but didn't report the change within 10 s. It may still carry "
-    "it out.",
+    Result.TIMEOUT: "The relay didn't report the change within 10 s. It may still carry the command out; or another "
+    "command for the group was still under way, and this one wasn't sent.",
     Result.FAILED: "The latest command couldn't be carried out: the relay couldn't be reached or answered with an "
     "error.",
 }
@@ -161,8 +162,9 @@ EXCEPTIONS: Tuple[Tuple[int, str, str], ...] = (
     (
         BUSY,
         "SERVER DEVICE BUSY",
-        "Try again shortly: a mode change that the driver didn't start is under way for the group, or 16 commands "
-        "are already waiting for the device.",
+        "Try again shortly: the relay has a mode change under way for the group that no command waiting in the "
+        "driver will finish (another app started it, or an earlier command timed out), or 16 commands are already "
+        "waiting for the device.",
     ),
     (NO_SUCH_UNIT, "GATEWAY PATH UNAVAILABLE", "A unit id that no device in the configuration has."),
     (
@@ -303,7 +305,8 @@ RELAY: Dict[str, Layout] = _layouts(
                           "the group is switched to: that of the latest command while one is waiting or under way, "
                           "else the one the relay reports."),
                     Field(1, "release", "bit", "Write 1 to release a locked group: it goes to manual_override with "
-                          "its relays as they are. Does nothing for a group that isn't locked. Reads 0."),
+                          "its relays as they are. 1 does nothing for a group that isn't locked, and 0 nothing at "
+                          "all. Reads 0."),
                 ), **_GROUPS),
             ),
             ("on", "release"),

@@ -32,9 +32,10 @@ dependencies = ["ion-lan>=0.2,<0.3", "pymodbus>=3.16,<3.17"]
 [project.scripts]
 ion-modbus = "ion_modbus.cli:main"
 
+# Where the code is today; ionelectricity/ion-modbus once that repository exists (docs/NOTES.md).
 [project.urls]
-Source = "https://github.com/ionelectricity/ion-modbus"
-Issues = "https://github.com/ionelectricity/ion-modbus/issues"
+Source = "https://github.com/ion-intelligent-electricity/ion-lan/tree/main/drivers/ion-modbus"
+Issues = "https://github.com/ion-intelligent-electricity/ion-lan/issues"
 
 [dependency-groups]
 dev = ["pytest>=8", "anyio>=4", "ruff>=0.6"]

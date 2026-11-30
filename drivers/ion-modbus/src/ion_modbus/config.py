@@ -121,6 +121,7 @@ def parse(text: str, *, source: str = "the configuration", base: Optional[Path] 
     server = ServerSettings()
     devices = []
     used: Dict[int, str] = {}
+    places: Dict[Tuple[str, Optional[int]], str] = {}
     for name in parser.sections():
         values = dict(parser.items(name))
         where = _Where(source, name)
@@ -136,13 +137,39 @@ def parse(text: str, *, source: str = "the configuration", base: Optional[Path] 
         device = _relay(values, where, base) if kind.lower() == "relay" else _hanblue(values, where)
         if device.unit in used:
             raise ConfigError(f"{where}: unit {device.unit} is already the unit of [{used[device.unit]}].")
-        used[device.unit] = name
+        place = _place(device.address, device.port)
+        if place in places:
+            # Two clients for one device would each send commands in their own order, and wouldn't keep the
+            # pause the relay needs between a mode change and a switch.
+            raise ConfigError(
+                f"{where}: [{places[place]}] is the device at this address already. Give each device one section."
+            )
+        used[device.unit], places[place] = name, name
         devices.append(device)
     if not devices:
         raise ConfigError(
             f"{source}: there is no device. Add a [relay <name>] or [hanblue <name>] section for each one."
         )
     return Config(server, tuple(devices))
+
+
+def _place(address: str, port: Optional[int]) -> Tuple[str, Optional[int]]:
+    """Where a device is, to find two sections for one device: the host, without a scheme, and the port, if
+    one is given. A section without a port and one with a port could still be one device; that isn't caught."""
+    host = address.strip().lower()
+    for scheme in ("https://", "http://"):
+        if host.startswith(scheme):
+            host = host[len(scheme):]
+    host = host.rstrip("/")
+    if host.startswith("[") and "]:" in host:  # [IPv6]:port
+        host, _, number = host[1:].partition("]:")
+    elif host.count(":") == 1:
+        host, _, number = host.partition(":")
+    else:
+        number = ""
+    if port is None and number.isdigit():
+        port = int(number)
+    return host.strip("[]"), port
 
 
 class _Where:
@@ -269,6 +296,12 @@ def _relay(values: Dict[str, str], where: _Where, base: Optional[Path]) -> Relay
     client_key = _file(values, "client_key", where, base)
     if client_key is not None and client_cert is None:
         raise ConfigError(f"{where}: client_key needs client_cert, the certificate it belongs to.")
+    ca_cert = _file(values, "ca_cert", where, base)
+    verify = _boolean(values, "verify", where, True)
+    if ca_cert is not None and not verify:
+        raise ConfigError(
+            f"{where}: ca_cert checks the relay's certificate and verify = off skips the check: keep one of them."
+        )
     return RelaySettings(
         section=where.section,
         unit=_unit(values, where),
@@ -276,8 +309,8 @@ def _relay(values: Dict[str, str], where: _Where, base: Optional[Path]) -> Relay
         port=_integer(values, "port", where, 1, 65535),
         https=None if https_text == "auto" else _BOOLEANS[https_text],
         passcode=_text(values, "passcode"),
-        ca_cert=_file(values, "ca_cert", where, base),
-        verify=_boolean(values, "verify", where, True),
+        ca_cert=ca_cert,
+        verify=verify,
         client_cert=client_cert,
         client_key=client_key,
     )

@@ -16,7 +16,7 @@ from typing import List, Optional
 from . import registers
 from ._version import __version__
 from .config import Config, ConfigError, RelaySettings, load
-from .server import Service, StartError
+from .server import Service, StartError, check_clients
 
 log = logging.getLogger("ion_modbus")
 
@@ -41,6 +41,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error("give the configuration file: ion-modbus CONFIG (config.example.ini shows one)")
     try:
         config = load(args.config)
+        if args.check:
+            check_clients(config)  # certificates and addresses, as ion-lan takes them
     except ConfigError as exc:
         print(f"ion-modbus: {exc}", file=sys.stderr)
         return 2

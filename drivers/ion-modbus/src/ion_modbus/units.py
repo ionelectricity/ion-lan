@@ -74,10 +74,12 @@ class Refusal:
 
 
 @dataclass(frozen=True)
-class Note:
-    """A write that does nothing, and why, logged once."""
+class Nothing:
+    """A write that is taken but needs no command: what it reads is in effect already. For a relay
+    group's point, the group's command_result then says done; `message` is logged once."""
 
-    message: str
+    group: Optional[int] = None
+    message: Optional[str] = None
 
 
 class Schedule:
@@ -142,24 +144,25 @@ class Unit:
         points = [layout.point_at(address + i) if layout else None for i in range(len(values))]
         if not values or any(p is None or p.name not in layout.writable for p in points):  # type: ignore[union-attr]
             return self._refuse(table, address, reg.NOT_HERE, f"nothing can be written at {_where(table, address)}")
-        commands, notes = [], []
+        commands, nothing = [], []
         for point, value in zip(points, values, strict=True):
             outcome = self.check(point, value)  # type: ignore[arg-type]
             if isinstance(outcome, Refusal):
                 return self._refuse(table, address, outcome.code, outcome.message)
-            if isinstance(outcome, Note):
-                notes.append(outcome)
+            if isinstance(outcome, Nothing):
+                nothing.append(outcome)
             elif outcome is not None:
                 commands.append(outcome)
         if commands and not self.room_for(len(commands)):
             return self._refuse(
                 table, address, reg.BUSY, f"{QUEUE_LIMIT} commands are already waiting for the {self.title}"
             )
-        for note in notes:
-            message = f"a write to {_where(table, address)} does nothing: {note.message}"
-            self._once(table, address, logging.INFO, message)
-        if not notes:
-            self._logged.pop((table, address), None)  # taken: the next refusal here is logged again
+        self._logged.pop((table, address), None)  # taken: the next refusal here is logged again
+        for outcome in nothing:
+            if outcome.message:
+                self._once(table, address, logging.INFO, f"a write to {_where(table, address)} does nothing: "
+                           f"{outcome.message}")
+            self.nothing_to_do(outcome)
         for command in commands:
             self.queue(command)
         return None
@@ -180,9 +183,13 @@ class Unit:
     def value(self, table: str, point: reg.Point) -> Any:
         raise NotImplementedError
 
-    def check(self, point: reg.Point, value: Any) -> Union[Refusal, Note, "Command", None]:
-        """A writable point's write: a Refusal, a command to queue, or a Note or None when there's nothing to do."""
+    def check(self, point: reg.Point, value: Any) -> Union[Refusal, Nothing, "Command", None]:
+        """A writable point's write: a Refusal, a command to queue, Nothing when what it reads is in effect
+        already, or None when the write isn't a command at all (0 to coil release)."""
         raise NotImplementedError
+
+    def nothing_to_do(self, outcome: Nothing) -> None:
+        """A taken write needed no command."""
 
     def room_for(self, count: int) -> bool:
         return False
@@ -203,6 +210,15 @@ class Unit:
 
     async def aclose(self) -> None:
         """Close the connection to the device."""
+
+    def lost(self) -> None:
+        """The unit's loop stopped unexpectedly: it serves no values until it reads the device again."""
+        self.reachable = False
+        self.changed()
+
+    def dropped(self) -> List["Command"]:
+        """The commands still waiting, which a stop drops without sending."""
+        return []
 
     # Reachability
 
@@ -240,7 +256,7 @@ class Command:
 
     kind: str  # "switch", "mode" or "release"
     group: int
-    value: Any = None  # True or False to switch; the RelayMode to set
+    value: Any = None  # True or False to switch; the RelayMode to set; the (mode, cause) of the lock to release
 
     @property
     def mode(self) -> Optional[RelayMode]:
@@ -297,7 +313,7 @@ class RelayUnit(Unit):
                 self.changed()
             reading = await self.client.read()
         except Exception as exc:  # IonLanError, or an answer nothing foresaw: keep serving, try again
-            if not isinstance(exc, IonLanError):
+            if not isinstance(exc, IonLanError) and not self._down:
                 log.exception("%s: reading the relay failed unexpectedly.", self.name)
             self._need_info = True  # after an outage, it may be another relay or have new firmware
             self.reading, self.groups = None, {}
@@ -396,7 +412,7 @@ class RelayUnit(Unit):
 
     # Writes
 
-    def check(self, point: reg.Point, value: Any) -> Union[Refusal, Note, Command, None]:
+    def check(self, point: reg.Point, value: Any) -> Union[Refusal, Nothing, Command, None]:
         if point.name == "mode":
             return self._check_mode(point.number, value)
         if point.name == "on":
@@ -417,7 +433,7 @@ class RelayUnit(Unit):
         """Locked, and no release waiting for it."""
         return group.locked and self._last(group.group, ("release",)) is None
 
-    def _check_switch(self, number: int, on: bool) -> Union[Refusal, Command, None]:
+    def _check_switch(self, number: int, on: bool) -> Union[Refusal, Nothing, Command]:
         group = self._group(number)
         if isinstance(group, Refusal):
             return group
@@ -436,10 +452,10 @@ class RelayUnit(Unit):
             return Refusal(reg.REFUSED, f"group {number} is in {_mode_text(mode, group)}, which takes no switch "
                            f"command: write 2 (manual_override) to holding register {_mode_register(number)} first")
         if on == self._on_target(number, group):
-            return None
+            return Nothing(number)
         return Command("switch", number, on)
 
-    def _check_mode(self, number: int, code: int) -> Union[Refusal, Command, None]:
+    def _check_mode(self, number: int, code: int) -> Union[Refusal, Nothing, Command]:
         mode = _BY_CODE.get(code)  # type: ignore[call-overload]
         if mode is None:
             return Refusal(reg.BAD_VALUE, f"{code} isn't a mode that can be written: write 1 (schedule), "
@@ -455,20 +471,26 @@ class RelayUnit(Unit):
             return Refusal(reg.BUSY, f"group {number} has a mode change under way (to {under_way.value}); try "
                            "again in a moment")
         if mode is self._mode_target(number, group):
-            return None
+            return Nothing(number)
         return Command("mode", number, mode)
 
-    def _check_release(self, number: int, release: bool) -> Union[Refusal, Note, Command, None]:
+    def _check_release(self, number: int, release: bool) -> Union[Refusal, Nothing, Command, None]:
         if not release:
-            return None  # writing 0 does nothing
+            return None  # writing 0 does nothing, whatever the group's state: a PLC may reset its output
         group = self._group(number)
         if isinstance(group, Refusal):
             return group
         if self._last(number, ("release",)) is not None:
-            return None
+            return Nothing(number)  # on its way
         if not group.locked:
-            return Note(f"group {number} isn't locked, so there is nothing to release")
-        return Command("release", number)
+            return Nothing(number, f"group {number} isn't locked, so there is nothing to release")
+        return Command("release", number, (group.mode, group.mode_cause))  # the lock it releases
+
+    def nothing_to_do(self, outcome: Nothing) -> None:
+        number = outcome.group
+        if number is not None and not any(c.group == number for c in self.pending):
+            self.results[number] = reg.Result.DONE
+            self.changed()
 
     def room_for(self, count: int) -> bool:
         return len(self.pending) + count <= QUEUE_LIMIT
@@ -498,9 +520,20 @@ class RelayUnit(Unit):
             command = await self._commands.get()
             try:
                 self.results[command.group] = await self._carry_out(command)
+            except Exception:  # _carry_out() catches what the command raises; this is a last guard
+                log.exception("%s: couldn't %s.", self.name, command)
+                self.results[command.group] = reg.Result.FAILED
             finally:
-                self.pending.remove(command)
+                if command in self.pending:
+                    self.pending.remove(command)
                 self.changed()
+
+    def lost(self) -> None:
+        self.reading, self.groups, self._need_info = None, {}, True
+        super().lost()
+
+    def dropped(self) -> List[Command]:
+        return list(self.pending)
 
     async def _carry_out(self, command: Command) -> reg.Result:
         try:
@@ -539,6 +572,9 @@ class RelayUnit(Unit):
             if not group.locked:
                 log.info("%s: group %d isn't locked any more: nothing to release.", self.name, number)
                 return None
+            if (group.mode, group.mode_cause) != command.value:  # a lock the writer didn't see
+                raise _Refused(f"group {number} locked again ({_mode_name(group)}) since the release was written; "
+                               "write the release again to release this lock")
             return await self.client.set_mode(RelayMode.MANUAL_OVERRIDE, number, timeout=self.command_timeout)
         if group.locked:
             raise _Refused(f"group {number} is locked ({_mode_name(group)}); only its release coil releases it")
@@ -590,7 +626,7 @@ class HANblueUnit(Unit):
             except NoDataError:  # it answers, but hasn't read the meter yet
                 reading = None
         except Exception as exc:
-            if not isinstance(exc, IonLanError):
+            if not isinstance(exc, IonLanError) and not self._down:
                 log.exception("%s: reading the HANblue failed unexpectedly.", self.name)
             self.reading = None
             self._failed(exc)
@@ -631,7 +667,7 @@ class HANblueUnit(Unit):
             return (reading.active_tariff or 0) if reading is not None else 0
         return getattr(reading, name) if reading is not None else None  # the totals
 
-    def check(self, point: reg.Point, value: Any) -> Union[Refusal, Note, Command, None]:
+    def check(self, point: reg.Point, value: Any) -> Union[Refusal, Nothing, Command, None]:
         raise AssertionError("a HANblue has nothing to write")  # pragma: no cover: no layout lists a writable point
 
     async def aclose(self) -> None:
