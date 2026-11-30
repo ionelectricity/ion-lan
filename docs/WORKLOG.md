@@ -937,7 +937,7 @@ HANblue, `main/rest_server.c` at bcea0fb against 125d020: `/api/meter/snapshot` 
 
 - Python: 165 tests pass on Python 3.9.25, 3.11.15 and 3.12.15 (`python/.venv*`, with `cryptography` for the certificates), about 44 s each, 4 of them for the command line (af9e99f) and 4 for the review's fixes; `ruff check python simulator` clean.
 - JavaScript: 135 tests pass on Node 18.20.8, 20.20.2, 22.23.4 and 24.22.1 (`PYTHON` pointing at a venv with `cryptography`); `test/typings.ts` compiles against the built declarations; `npm pack --dry-run` lists 27 files, 49.5 kB.
-- Not tested: a real relay or HANblue (none in the sandbox); the firmware's #94 behaviour, which isn't merged (the simulator follows the issue's text); Python 3.10 and 3.13 to 3.15 and Node 26 (CI runs them); CI itself on this branch until the PR opens.
+- Not tested: a real relay or HANblue (none in the sandbox); the firmware's #94 behaviour, which isn't merged (the simulator follows the issue's text); nothing else: CI on PR #1 (ac452e8) passes all 13 jobs, Python 3.9 to 3.15, Node.js 18 to 26 and lint, after Python 3.9 moved to an Ubuntu 24.04 runner (68ac04b: setup-python has no 3.9 for the newest image).
 
 ### Open for Gustavo
 
