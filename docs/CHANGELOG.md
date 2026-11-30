@@ -6,7 +6,7 @@ The relay firmware replaced its two build variants with relay groups and its bit
 
 Status of each part (drivers: build on a part once it says **ready**):
 
-- Simulator and fixtures with relay groups: not started
+- Simulator and fixtures with relay groups: ready (commit 5ca42d5). `python3 simulator/ion_sim.py relay --groups 1,1,1,2 [--timetable-overrides] [--not-ready 5]`; `/__sim/control` takes `{"fault": {"2": "overvoltage"}}`, `{"local_control": {"2": true}}`, `{"chip_mode": {"1": "managed_demandcontrol"}}`, `{"groups": [1, 2, 2, 3]}` (see `RelayDevice.control()`).
 - Python package: not started
 - JavaScript package: not started
 - Docs (README, data model, compatibility): not started
