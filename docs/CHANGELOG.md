@@ -7,8 +7,8 @@ The relay's firmware replaced its two build variants with relay groups, and its 
 Status of each part (drivers: build on a part once it says **ready**):
 
 - Simulator and fixtures with relay groups: ready (commit 5ca42d5). `python3 simulator/ion_sim.py relay --groups 1,1,1,2 [--timetable-overrides] [--not-ready 5]`; `/__sim/control` takes `{"fault": {"2": "overvoltage"}}`, `{"local_control": {"2": true}}`, `{"chip_mode": {"1": "managed_demandcontrol"}}`, `{"groups": [1, 2, 2, 3]}` (see `RelayDevice.control()`).
-- Python package: ready (commit 08142c8), the whole interface below, stubs included; 157 tests pass on Python 3.9, 3.11 and 3.12. Install from a clone of this branch: `pip install -e <clone>/python`.
-- JavaScript package: ready (commit 56bea0a), the same interface in camelCase (`turnOn(groups?, {timeoutSeconds})`, `setMode(mode, groups?, options)` resolving to a reading, `readGroups()`, `reading.group(n)`, `RelayMode.COMMANDABLE`, the stubs and `discover()`); 132 tests pass on Node 18, 22 and 24. Build from a clone of this branch: `cd <clone>/js && npm install && npm run build`.
+- Python package: ready (commit 08142c8), the whole interface below, stubs included; with the command line (af9e99f), 161 tests pass on Python 3.9, 3.11 and 3.12. Install from a clone of this branch: `pip install -e <clone>/python`.
+- JavaScript package: ready (commit 56bea0a), the same interface in camelCase (`turnOn(groups?, {timeoutSeconds})`, `setMode(mode, groups?, options)` resolving to a reading, `readGroups()`, `reading.group(n)`, `RelayMode.COMMANDABLE`, the stubs and `discover()`); 132 tests pass on Node 18, 20, 22 and 24. Build from a clone of this branch: `cd <clone>/js && npm install && npm run build`.
 - Docs (READMEs, data model, compatibility, this entry): ready.
 
 ### Relay groups

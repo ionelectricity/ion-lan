@@ -901,6 +901,7 @@ The relay's firmware replaced its two build variants with relay groups and its b
 | 08142c8 | Python package, stubs included. |
 | 56bea0a | JavaScript package, stubs included. |
 | ded8156 | Docs: READMEs, data model, compatibility, changelog. |
+| af9e99f | Python command line: `python -m ion_lan` with `info`, `read`, `watch`, `switch` and `mode`. |
 
 Design decisions, on top of the October ones that still hold (one request at a time, HTTPS detection, TLS settings, units, polling, cursors):
 
@@ -934,9 +935,9 @@ HANblue, `main/rest_server.c` at bcea0fb against 125d020: `/api/meter/snapshot` 
 
 ### Tests
 
-- Python: 157 tests pass on Python 3.9.25, 3.11.15 and 3.12.15 (`python/.venv*`, with `cryptography` for the certificates), about 40 s each; `ruff check python simulator` clean.
-- JavaScript: 132 tests pass on Node 18.20.8, 22.23.4 and 24.22.1 (`PYTHON` pointing at a venv with `cryptography`); `test/typings.ts` compiles against the built declarations; `npm pack --dry-run` lists 27 files, 49.5 kB.
-- Not tested: a real relay or HANblue (none in the sandbox); the firmware's #94 behaviour, which isn't merged (the simulator follows the issue's text); Python 3.10 and 3.13 to 3.15 and Node 20 and 26 (CI runs them); CI itself on this branch until the PR opens.
+- Python: 161 tests pass on Python 3.9.25, 3.11.15 and 3.12.15 (`python/.venv*`, with `cryptography` for the certificates), about 40 s each, 4 of them for the command line (af9e99f); `ruff check python simulator` clean.
+- JavaScript: 132 tests pass on Node 18.20.8, 20.20.2, 22.23.4 and 24.22.1 (`PYTHON` pointing at a venv with `cryptography`); `test/typings.ts` compiles against the built declarations; `npm pack --dry-run` lists 27 files, 49.5 kB.
+- Not tested: a real relay or HANblue (none in the sandbox); the firmware's #94 behaviour, which isn't merged (the simulator follows the issue's text); Python 3.10 and 3.13 to 3.15 and Node 26 (CI runs them); CI itself on this branch until the PR opens.
 
 ### Open for Gustavo
 
