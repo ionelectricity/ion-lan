@@ -22,7 +22,14 @@ import httpx
 
 from . import _decode
 from ._version import __version__
-from .errors import AuthenticationError, DeviceBusyError, DeviceConnectionError, IonLanError, TLSError
+from .errors import (
+    AuthenticationError,
+    DeviceBusyError,
+    DeviceConnectionError,
+    DeviceNotReadyError,
+    IonLanError,
+    TLSError,
+)
 
 CertSource = Union[str, bytes, "os.PathLike[str]"]
 """A certificate or key: the path of a PEM file, or the PEM text itself."""
@@ -278,6 +285,7 @@ class Transport:
         timeout: float = DEFAULT_TIMEOUT,
         busy_retries: int = 3,
         busy_delay: float = 0.25,
+        not_ready_delay: float = 0.5,
     ) -> None:
         scheme, self.host, address_port = split_address(host)
         if scheme is not None:
@@ -305,6 +313,7 @@ class Transport:
         if passcode:
             self._headers["X-API-Key"] = passcode
         self._busy_retries, self._busy_delay = max(0, int(busy_retries)), float(busy_delay)
+        self._not_ready_delay = float(not_ready_delay)  # 0.5, 1 and 2 s: a relay takes seconds to start
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._lock: Optional[asyncio.Lock] = None
         self._client: Optional[httpx.AsyncClient] = None
@@ -364,8 +373,8 @@ class Transport:
         """Send one request and return the JSON value the device answered.
 
         Raises an IonLanError when the device can't be reached, refuses the
-        request or answers with an error. A busy device is asked again a few
-        times, with growing pauses.
+        request or answers with an error. A busy device, and a relay that is
+        still starting, are asked again a few times, with growing pauses.
         """
         content = None if body is None else json.dumps(body, separators=(",", ":")).encode()
         async with self._bind():
@@ -374,11 +383,20 @@ class Transport:
                 response = await self._send(method, path, content, timeout or self.timeout)
                 try:
                     return self._parse(response, path)
+                except DeviceNotReadyError:  # the relay is starting: its relay routes answer 503 for a while
+                    if attempt >= self._busy_retries:
+                        message = (
+                            f"The relay was still starting after {attempt + 1} tries: it hasn't read its "
+                            "relays since it powered up. Try again in a few seconds."
+                        )
+                        raise DeviceNotReadyError(message) from None
+                    delay = self._not_ready_delay * 2**attempt
                 except DeviceBusyError:
                     if attempt >= self._busy_retries:
                         message = f"The device was still busy after {attempt + 1} tries."
                         raise DeviceBusyError(message) from None
-                await asyncio.sleep(self._busy_delay * 2**attempt)
+                    delay = self._busy_delay * 2**attempt
+                await asyncio.sleep(delay)
                 attempt += 1
 
     def _parse(self, response: httpx.Response, path: str) -> Any:

@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 import struct
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
-from .errors import AuthenticationError, DeviceBusyError, DeviceError, NoDataError
+from .errors import AuthenticationError, DeviceBusyError, DeviceError, DeviceNotReadyError, NoDataError
 from .models import (
     ChannelHarmonics,
     ChannelReading,
@@ -25,11 +25,11 @@ from .models import (
     RelayChange,
     RelayChanged,
     RelayEvent,
+    RelayGroup,
     RelayHarmonics,
     RelayInfo,
     RelayMode,
     RelayReading,
-    RelayVariant,
     TariffReading,
 )
 
@@ -40,8 +40,8 @@ POWER_QUALITY_LOG = "EVEPQI"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _LATEST_MS = 32503680000000  # 3000-01-01: later values are not clock readings
 
-_VARIANTS = {"4F": RelayVariant.FOUR_SINGLE_PHASE, "3F+N": RelayVariant.THREE_PHASE}
-_MODES = {0: RelayMode.TIMETABLE, 1: RelayMode.MANUAL}
+_MODES = {mode.value: mode for mode in RelayMode}
+_CAUSED = (RelayMode.MANAGED, RelayMode.FAULT)  # modes the relay names with a cause: "fault_overvoltage"
 _INTERFACES = {"eth": "ethernet", "wifi": "wifi"}
 _STALE = frozenset({"old", "very_old"})
 _DEVICE_EVENTS = {
@@ -110,13 +110,18 @@ def _iso(value: Any) -> Optional[datetime]:
 
 
 def parse_answer(status: int, body: bytes, path: str = "the request") -> Any:
-    """The JSON value a device answered, or the error its answer means."""
+    """The JSON value a device answered, or the error its answer means.
+
+    The relay answers 202 to a command it has still to carry out, 503 while it
+    starts, and 400 or 409 to a command it can't take; those errors carry a
+    reason, {"error": "group_3 has no channels"}.
+    """
     try:
         data: Any = json.loads(body) if body.strip() else None
         valid = True
     except ValueError:
         data, valid = None, False
-    if status == 200:
+    if status in (200, 202):
         if not valid or data is None:
             raise DeviceError(f"The device's answer to {path} is not valid JSON.")
         return data
@@ -128,17 +133,23 @@ def parse_answer(status: int, body: bytes, path: str = "the request") -> Any:
         raise DeviceBusyError("The device is busy with another request.")
     if code == "NO_DATA":
         raise NoDataError("The device has no data for this request.")
+    if status == 503:
+        raise DeviceNotReadyError("The relay is still starting: it hasn't read its relays yet.")
     if 300 <= status < 400:
         raise DeviceError(
             f"The device redirected {path}: it doesn't seem to be the kind of device this client is for."
         )
     if status in (404, 405):
         raise DeviceError(f"The device doesn't support {path}. Its firmware may not match this library.")
-    message = error.get("message") if isinstance(error, dict) else None
+    if isinstance(error, dict):
+        message = error.get("message")
+    else:
+        message = error  # the relay's group routes give their reason as a string
     message = message if isinstance(message, str) and message else None
     detail = f": {message}" if message else f" (HTTP status {status})"
     failure = DeviceError(f"The device answered {path} with an error{detail}.")
     failure._reported = (code if isinstance(code, str) else None, message)
+    failure._status = status
     raise failure
 
 
@@ -147,50 +158,159 @@ def _text(data: Mapping[str, Any], key: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def relay_variant(device_info: Any) -> RelayVariant:
-    """The relay's variant, from its device-info answer."""
-    if not isinstance(device_info, Mapping):
-        raise DeviceError("The device's info doesn't look like an iON Smart Relay's.")
-    mode = device_info.get("deviceMode")
-    variant = _VARIANTS.get(mode) if isinstance(mode, str) else None
-    if variant is None:
-        raise DeviceError(f"The device reports a variant this library doesn't know: {mode!r}.")
-    return variant
+def _version(data: Mapping[str, Any], key: str) -> str:
+    text = _text(data, key)
+    return "" if text.lower() == "unknown" else text  # what the relay says before it has read the chip
 
 
 def relay_info(device_info: Any, page_info: Any) -> RelayInfo:
     """The relay's identity, from its device-info answer and its info page."""
-    variant = relay_variant(device_info)
+    if not isinstance(device_info, Mapping):
+        raise DeviceError("The device's info doesn't look like an iON Smart Relay's.")
     if not isinstance(page_info, Mapping):
         raise DeviceError("The device's info page doesn't look like an iON Smart Relay's.")
     interfaces = device_info.get("interfaces")
     if not isinstance(interfaces, list):
         interfaces = []
+    controller = _version(device_info, "ctrlVersion") or _text(page_info, "versao")
     return RelayInfo(
         serial_number=_text(page_info, "serial_number"),
-        variant=variant,
-        firmware_version=_text(page_info, "versao") or _text(_mapping(page_info.get("_meta")), "fwVersion"),
+        firmware_version=_version(device_info, "fwVersion"),
+        controller_version=controller or _text(_mapping(page_info.get("_meta")), "fwVersion"),
         interfaces=tuple(_INTERFACES.get(i, i) for i in interfaces if isinstance(i, str)),
         passcode_required=device_info.get("authEnabled") is True,
         clock=_iso(page_info.get("clock")),
     )
 
 
-def _modes(meta: Mapping[str, Any]) -> List[Optional[RelayMode]]:
-    values = meta.get("relayManualState")
-    if not isinstance(values, list) or len(values) < CHANNELS:
-        return [None] * CHANNELS
-    return [_MODES.get(v) if _is_number(v) else None for v in values[:CHANNELS]]
+def _number_of(key: Any, prefix: str) -> Optional[int]:
+    """1 to 4 from "group_1" or "channel_4" (with prefix "group_" or "channel_"), else None."""
+    if not isinstance(key, str) or not key.startswith(prefix):
+        return None
+    digits = key[len(prefix):]
+    if not digits.isdigit() or len(digits) != 1 or not 1 <= int(digits) <= CHANNELS:
+        return None
+    return int(digits)
 
 
-def _channel(number: int, data: Any, mode: Optional[RelayMode]) -> ChannelReading:
+def group_map(answer: Any) -> Tuple[int, ...]:
+    """The group of each channel, from the relay's group map: {"channel_1": "group_1", ...}."""
+    if not isinstance(answer, Mapping):
+        raise DeviceError("The relay's group map is not an object.")
+    groups = []
+    for channel in range(1, CHANNELS + 1):
+        value = answer.get(f"channel_{channel}")
+        group = _number_of(value, "group_")
+        if group is None:
+            raise DeviceError(f"The relay's group map has no valid group for channel {channel}: {value!r}.")
+        groups.append(group)
+    return tuple(groups)
+
+
+def _by_group(answer: Any, what: str) -> Dict[int, Any]:
+    """{"group_1": value, ...} as {1: value, ...}, leaving out keys that aren't groups."""
+    if not isinstance(answer, Mapping):
+        raise DeviceError(f"The relay's {what} are not an object.")
+    found: Dict[int, Any] = {}
+    for key, value in answer.items():
+        number = _number_of(key, "group_")
+        if number is not None:
+            found[number] = value
+    return found
+
+
+def group_numbers(answer: Any, what: str) -> Tuple[int, ...]:
+    """The groups an answer keyed by group names, in order. `what` names it in errors."""
+    return tuple(sorted(_by_group(answer, what)))
+
+
+def relay_states(relays: Any) -> Tuple[Dict[int, bool], Dict[int, Optional[bool]]]:
+    """The reported and the desired state of each group, from the relays' answer:
+    {"desired": {"group_1": null}, "reported": {"group_1": true}}."""
+    if not isinstance(relays, Mapping):
+        raise DeviceError("The relay's states are not an object.")
+    reported = _by_group(relays.get("reported"), "reported states")
+    desired = _by_group(relays.get("desired", {}), "desired states")
+    for group, value in reported.items():
+        if not isinstance(value, bool):
+            raise DeviceError(f"The relay reports {value!r} for group {group}, not true or false.")
+    return reported, {g: v if isinstance(v, bool) else None for g, v in desired.items()}
+
+
+def parse_mode(name: Any) -> Tuple[RelayMode, Optional[str]]:
+    """A mode as the relay names it, such as "fault_overvoltage", as a mode and its cause.
+    A name this library doesn't know reads as RelayMode.UNKNOWN."""
+    if not isinstance(name, str):
+        return RelayMode.UNKNOWN, None
+    mode = _MODES.get(name)
+    if mode is not None:
+        return mode, None
+    for caused in _CAUSED:
+        prefix = caused.value + "_"
+        if name.startswith(prefix) and len(name) > len(prefix):
+            return caused, name[len(prefix):]
+    return RelayMode.UNKNOWN, None
+
+
+def group_modes(modes: Any) -> Dict[int, Tuple[RelayMode, Optional[str], Optional[RelayMode]]]:
+    """Each group's mode, its cause and the mode a change is on its way to, from the
+    modes' answer: {"group_1": {"reported": "managed_demandcontrol", "desired": null}}."""
+    found = {}
+    for group, status in _by_group(modes, "modes").items():
+        status = _mapping(status)
+        mode, cause = parse_mode(status.get("reported"))
+        desired = status.get("desired")
+        pending = None if desired is None else parse_mode(desired)[0]
+        found[group] = (mode, cause, pending)
+    return found
+
+
+def relay_groups(groups: Tuple[int, ...], relays: Any, modes: Any) -> Tuple[RelayGroup, ...]:
+    """The relay's groups, from the group of each channel (group_map()), the relays'
+    answer and the modes' answer. Read one after the other, they can disagree while an
+    installer regroups the channels: then only the groups the map and the relays'
+    answer share are given."""
+    reported, desired = relay_states(relays)
+    known_modes = group_modes(modes)
+    result = []
+    for group in sorted(set(groups)):
+        if group not in reported:
+            continue
+        mode, cause, mode_pending = known_modes.get(group, (RelayMode.UNKNOWN, None, None))
+        result.append(
+            RelayGroup(
+                group=group,
+                channels=tuple(n + 1 for n, g in enumerate(groups) if g == group),
+                on=reported[group],
+                pending=desired.get(group),
+                mode=mode,
+                mode_cause=cause,
+                mode_pending=mode_pending,
+            )
+        )
+    return tuple(result)
+
+
+def answers_agree(groups: Tuple[int, ...], relays: Any, modes: Any) -> bool:
+    """Whether the relays' and the modes' answers name the groups of the map. They
+    don't after an installer regroups the channels, until the map is read again."""
+    existing = set(groups)
+    try:
+        reported = _by_group(_mapping(relays).get("reported"), "reported states")
+        return set(reported) == existing and set(_by_group(modes, "modes")) == existing
+    except DeviceError:
+        return True  # an answer the decoding will refuse anyway
+
+
+def _channel(number: int, data: Any, group: int) -> ChannelReading:
     if not isinstance(data, Mapping):
         raise DeviceError(f"The device's reading of channel {number} is not an object.")
     where = f"reading of channel {number}"
     return ChannelReading(
         channel=number,
-        relay_on=bool(_integer(data, "relay", where) & 1),  # 8 and 0 are off, 9 and 1 are on
-        mode=mode,
+        group=group,
+        # Bit 0 is the relay (1 = closed); bits 1 to 7 carry the measuring chip's mode and its cause.
+        relay_on=bool(_integer(data, "relay", where) & 1),
         voltage=_number(data, "vrms", where),
         current=_number(data, "irms", where),
         active_power=_number(data, "pactive", where),
@@ -204,25 +324,22 @@ def _channel(number: int, data: Any, mode: Optional[RelayMode]) -> ChannelReadin
     )
 
 
-def relay_reading(page: Any, variant: RelayVariant) -> RelayReading:
-    """A relay reading, from the live-data page."""
+def relay_reading(page: Any, groups: Tuple[int, ...], relays: Any, modes: Any) -> RelayReading:
+    """A relay reading, from the live-data page, the group of each channel
+    (group_map()), the relays' answer and the modes' answer."""
     rows = page.get("m_data") if isinstance(page, Mapping) else None
     if not isinstance(rows, list) or len(rows) < CHANNELS:
         raise DeviceError("The device's live data doesn't have four channels.")
     meta = _mapping(page.get("_meta"))
-    modes = _modes(meta)
-    channels = tuple(_channel(n + 1, rows[n], modes[n]) for n in range(CHANNELS))
-    three_phase = variant is RelayVariant.THREE_PHASE
-    measured = channels[:3] if three_phase else channels  # a three-phase relay's channel 4 is the neutral
+    channels = tuple(_channel(n + 1, rows[n], groups[n]) for n in range(CHANNELS))
     return RelayReading(
         time=from_ms(_integer(rows[0], "time", "reading of channel 1")),
-        variant=variant,
         stale=meta.get("dataState") in _STALE,
         channels=channels,
-        active_power=sum(c.active_power for c in measured),
-        energy_imported=sum(c.energy_imported for c in measured),
-        energy_exported=sum(c.energy_exported for c in measured),
-        neutral_current=channels[3].current if three_phase else None,
+        groups=relay_groups(groups, relays, modes),
+        active_power=sum(c.active_power for c in channels),
+        energy_imported=sum(c.energy_imported for c in channels),
+        energy_exported=sum(c.energy_exported for c in channels),
     )
 
 
@@ -354,6 +471,7 @@ def _phase(number: int, data: Mapping[str, Any]) -> PhaseReading:
         voltage=_scaled(data, "voltage", 1000),  # mV
         current=_scaled(data, "activeCurrent", 1000),  # mA
         active_power=_scaled(data, "activePower", 1000),  # mW
+        power_factor=_scaled(data, "powerFactor", 10000),  # 1/10000
     )
 
 

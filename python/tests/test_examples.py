@@ -38,21 +38,37 @@ def address(server: Any) -> str:
 
 
 def test_read_relay(simulate: Simulate, capsys: pytest.CaptureFixture[str]) -> None:
-    server = simulate(ion_sim.RelayDevice(variant="three_phase"))
+    server = simulate(ion_sim.RelayDevice(groups=[1, 1, 1, 2]))
+    server.device.control({"fault": {"2": "overvoltage"}})
     assert example("read_relay").main([address(server)]) == 0
     out = capsys.readouterr().out
-    assert "Relay SIM00001 (three_phase, firmware 1.4.2)" in out
-    assert out.count(" on ") == 4 and "Neutral current" in out
+    assert "Relay SIM00001 (firmware 2.3.0, measuring chip 1.4.2)" in out
+    assert "Group 1: channels 1, 2, 3, on, schedule" in out
+    assert "Group 2: channel 4, off, fault (overvoltage) [locked]" in out
+    assert out.count(" on ") == 3
 
 
-def test_switch_channel(simulate: Simulate, quick_relay: None, capsys: pytest.CaptureFixture[str]) -> None:
-    server = simulate(ion_sim.RelayDevice(apply_delay=0.05, refresh=0.05))
-    assert example("switch_channel").main([address(server), "3", "on", "--back-to-timetable"]) == 0
+def test_switch_group(simulate: Simulate, quick_relay: None, capsys: pytest.CaptureFixture[str]) -> None:
+    server = simulate(ion_sim.RelayDevice(groups=[1, 2, 2, 3], apply_delay=0.05, refresh=0.05))
+    assert example("switch_group").main([address(server), "2", "off", "--back-to-schedule"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "Channel 3 is on.",
-        "Channel 3 follows its timetable again.",
+        "Group 2 (channels 2, 3) is in schedule.",
+        "Group 2 is off.",
+        "Group 2 follows its schedule again.",
     ]
-    assert server.device.state()["modes"] == [0, 0, 0, 0]
+    modes = server.device.state()["modes"]
+    assert modes == {"group_1": "schedule", "group_2": "schedule", "group_3": "schedule"}
+
+
+def test_switch_group_leaves_a_locked_group_alone(
+    simulate: Simulate, quick_relay: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server = simulate(ion_sim.RelayDevice(apply_delay=0.05, refresh=0.05))
+    server.device.control({"local_control": {"1": False}})
+    assert example("switch_group").main([address(server), "1", "on"]) == 1
+    assert "It is locked." in capsys.readouterr().out
+    assert example("switch_group").main([address(server), "1", "on", "--release"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "Group 1 is on."
 
 
 def test_log_events_resumes(simulate: Simulate, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

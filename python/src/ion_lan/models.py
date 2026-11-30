@@ -2,8 +2,8 @@
 
 Units are SI, with energy in watt-hours: V, A, W, VA, var, Wh, varh, Hz and
 seconds. Power factor and harmonic distortion are plain ratios. Times are
-timezone-aware datetimes in UTC. Channels, phases and tariffs are numbered
-from 1, as on the device.
+timezone-aware datetimes in UTC. Channels, relay groups, phases and tariffs
+are numbered from 1, as on the device.
 
 Every class has to_dict(): its fields as JSON-ready values, with the same keys
 (in snake_case) and values as the objects of the JavaScript package.
@@ -14,9 +14,9 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
-from typing import Any, Dict, NamedTuple, Optional, Tuple, TypeVar, Union
+from typing import Any, ClassVar, Dict, NamedTuple, Optional, Tuple, TypeVar, Union
 
-from .errors import ChannelError
+from .errors import ChannelError, GroupError
 
 __all__ = [
     "ChannelHarmonics",
@@ -36,8 +36,8 @@ __all__ = [
     "RelayHarmonics",
     "RelayInfo",
     "RelayMode",
+    "RelayGroup",
     "RelayReading",
-    "RelayVariant",
     "TariffReading",
     "isoformat",
 ]
@@ -52,27 +52,40 @@ class _Enum(str, enum.Enum):
         return str(self.value)
 
 
-class RelayVariant(_Enum):
-    """How a relay is built.
-
-    FOUR_SINGLE_PHASE: four independent circuits, each with its own relay.
-    THREE_PHASE: channels 1 to 3 measure L1 to L3 and channel 4 the neutral,
-    and one relay switches all of them.
-    """
-
-    FOUR_SINGLE_PHASE = "four_single_phase"
-    THREE_PHASE = "three_phase"
-
-
 class RelayMode(_Enum):
-    """Who decides whether a channel's relay is on.
+    """What drives a relay group. The values are the names the relay uses.
 
-    TIMETABLE: the relay follows its timetable and ignores switch commands.
-    MANUAL: the relay follows switch commands.
+    Modes set_mode() can choose (RelayMode.COMMANDABLE):
+        SCHEDULE: the relay's schedule switches the group.
+        MANUAL_OVERRIDE: switch commands (turn_on(), turn_off(), switch())
+            switch the group. Choosing it also releases a locked group.
+        MANAGED: the relay's demand management switches the group, within
+            the limits it was given; mode_cause says why, when it acts.
+
+    Modes the relay only reports:
+        SCHEDULE_OVERRIDE: a switch command on top of the schedule, until the
+            schedule's next event (only on firmware built for it).
+        TIMETABLE: the measuring chip's own timetable.
+        LOCAL_CONTROL: someone switched the group by hand on the panel. Locked.
+        FAULT: a protection tripped (mode_cause says which). Locked.
+        UNKNOWN: a mode this library doesn't know, or no channel to read.
     """
 
+    COMMANDABLE: ClassVar[Tuple["RelayMode", ...]]
+
+    SCHEDULE = "schedule"
+    MANUAL_OVERRIDE = "manual_override"
+    MANAGED = "managed"
+    SCHEDULE_OVERRIDE = "schedule_override"
+    LOCAL_CONTROL = "local_control"
     TIMETABLE = "timetable"
-    MANUAL = "manual"
+    FAULT = "fault"
+    UNKNOWN = "unknown"
+
+
+RelayMode.COMMANDABLE = (RelayMode.SCHEDULE, RelayMode.MANUAL_OVERRIDE, RelayMode.MANAGED)
+_LOCKED = frozenset({RelayMode.FAULT, RelayMode.LOCAL_CONTROL})
+_SWITCHABLE = frozenset({RelayMode.MANUAL_OVERRIDE, RelayMode.SCHEDULE_OVERRIDE})
 
 
 class EventLog(_Enum):
@@ -149,16 +162,17 @@ class RelayInfo(_Model):
 
     Attributes:
         serial_number: As printed on the device.
-        variant: Four single-phase channels or three-phase.
-        firmware_version: Version of the measuring firmware.
+        firmware_version: Version of the firmware that runs the network side
+            (the LAN API), or "" if the relay doesn't say.
+        controller_version: Version of the measuring chip's firmware.
         interfaces: Network interfaces the firmware supports: "ethernet", "wifi".
         passcode_required: Whether requests need the device's passcode.
         clock: The device's clock when it answered, or None if it isn't set.
     """
 
     serial_number: str
-    variant: RelayVariant
     firmware_version: str
+    controller_version: str
     interfaces: Tuple[str, ...]
     passcode_required: bool
     clock: Optional[datetime]
@@ -170,9 +184,9 @@ class ChannelReading(_Model):
 
     Attributes:
         channel: 1 to 4.
+        group: The relay group the channel is in, 1 to 4.
         relay_on: Whether the channel's relay is closed (power flows).
-        mode: Timetable or manual, or None if the firmware doesn't say.
-        voltage: V RMS. On a three-phase relay, channel 4 reads neutral to earth.
+        voltage: V RMS.
         current: A RMS.
         active_power: W, negative while the circuit exports (a solar inverter, say).
         apparent_power: VA.
@@ -185,8 +199,8 @@ class ChannelReading(_Model):
     """
 
     channel: int
+    group: int
     relay_on: bool
-    mode: Optional[RelayMode]
     voltage: float
     current: float
     active_power: float
@@ -200,34 +214,83 @@ class ChannelReading(_Model):
 
 
 @dataclass(frozen=True)
+class RelayGroup(_Model):
+    """A relay group: channels whose relays switch together, with one mode.
+
+    Each channel is in one group, and a group exists while a channel is in it.
+    An installer sets the groups up; as the relay leaves the factory, each
+    channel is a group of its own.
+
+    Attributes:
+        group: 1 to 4.
+        channels: The channels in the group, in order.
+        on: Whether the group's relays are on (closed), as the relay reports them.
+        pending: The state a switch command is still moving the relays to, or
+            None when no command is under way.
+        mode: What drives the group (see RelayMode).
+        mode_cause: Why demand management acted or a protection tripped, as the
+            relay names it ("demandcontrol", "overvoltage", ...); None otherwise.
+        mode_pending: The mode a mode change is still on its way to, or None.
+
+    Properties:
+        locked: The group takes no command until it is released (FAULT, LOCAL_CONTROL).
+        switchable: The group takes switch commands (MANUAL_OVERRIDE, SCHEDULE_OVERRIDE).
+    """
+
+    group: int
+    channels: Tuple[int, ...]
+    on: bool
+    pending: Optional[bool]
+    mode: RelayMode
+    mode_cause: Optional[str]
+    mode_pending: Optional[RelayMode]
+
+    @property
+    def locked(self) -> bool:
+        """True while a protection trip or a switch on the panel holds the group."""
+        return self.mode in _LOCKED
+
+    @property
+    def switchable(self) -> bool:
+        """True when turn_on(), turn_off() and switch() can switch the group."""
+        return self.mode in _SWITCHABLE
+
+    def to_dict(self) -> Dict[str, Any]:
+        """The fields, plus `locked` and `switchable`, as JSON-ready values."""
+        return dict(super().to_dict(), locked=self.locked, switchable=self.switchable)
+
+
+@dataclass(frozen=True)
 class RelayReading(_Model):
-    """A relay's live measurements. The device refreshes them every 3 seconds.
+    """A relay's live measurements and the state of its relay groups. The device
+    refreshes its measurements every 3 seconds.
 
     Attributes:
         time: When the device measured.
-        variant: Four single-phase channels or three-phase.
         stale: True when the measurements are more than 30 seconds old, which
             points to a fault inside the device.
         channels: The four channels, in order.
-        active_power: W, the sum over the channels (L1 to L3 on a three-phase relay).
+        groups: The relay groups that exist, in order.
+        active_power: W, the sum over the four channels.
         energy_imported: Wh, summed the same way.
         energy_exported: Wh, summed the same way.
-        neutral_current: A in the neutral (channel 4) of a three-phase relay;
-            None on a four-channel relay.
     """
 
     time: datetime
-    variant: RelayVariant
     stale: bool
     channels: Tuple[ChannelReading, ...]
+    groups: Tuple[RelayGroup, ...]
     active_power: float
     energy_imported: float
     energy_exported: float
-    neutral_current: Optional[float]
 
     def channel(self, number: int) -> ChannelReading:
         """The reading of channel `number` (1 to 4)."""
         return _pick(self.channels, number)
+
+    def group(self, number: int) -> RelayGroup:
+        """Relay group `number`. GroupError if the group has no channels."""
+        return pick_group(self.groups, number)
 
 
 @dataclass(frozen=True)
@@ -273,6 +336,20 @@ def _pick(channels: Tuple[_C, ...], number: int) -> _C:
     if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= count:
         raise ChannelError(f"There is no channel {number!r}: channels are numbered 1 to {count}.")
     return channels[number - 1]
+
+
+def pick_group(groups: Tuple[RelayGroup, ...], number: Any) -> RelayGroup:
+    """The group numbered `number`, or GroupError naming the groups that exist."""
+    if isinstance(number, int) and not isinstance(number, bool):
+        for group in groups:
+            if group.group == number:
+                return group
+    existing = ", ".join(str(g.group) for g in groups) or "none"
+    if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= 4:
+        message = f"Group {number} has no channels, so it doesn't exist. The relay's groups: {existing}."
+        raise GroupError(message)
+    message = f"There is no group {number!r}: groups are numbered 1 to 4. The relay's groups: {existing}."
+    raise GroupError(message)
 
 
 @dataclass(frozen=True)
@@ -383,12 +460,14 @@ class PhaseReading(_Model):
         voltage: V.
         current: A.
         active_power: W, negative while exporting.
+        power_factor: 0 to 1.
     """
 
     phase: int
     voltage: Optional[float]
     current: Optional[float]
     active_power: Optional[float]
+    power_factor: Optional[float]
 
 
 @dataclass(frozen=True)

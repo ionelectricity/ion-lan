@@ -11,7 +11,7 @@ import asyncio
 import concurrent.futures
 import threading
 import weakref
-from typing import Any, AsyncIterator, Coroutine, Iterator, Mapping, Optional, TypeVar, Union
+from typing import Any, AsyncIterator, Coroutine, Iterator, Mapping, Optional, Tuple, TypeVar, Union
 
 from ._client import AsyncClient
 from ._polling import log
@@ -22,11 +22,11 @@ from .models import (
     HANblueInfo,
     MeterReading,
     RelayEvent,
+    RelayGroup,
     RelayHarmonics,
     RelayInfo,
     RelayMode,
     RelayReading,
-    RelayVariant,
 )
 from .relay import COMMAND_TIMEOUT, MIN_INTERVAL, AsyncSmartRelay
 
@@ -212,7 +212,7 @@ class SmartRelay(_SyncClient):
 
         with SmartRelay("192.168.1.50") as relay:
             print(relay.read().channel(1).active_power, "W")
-            relay.set_mode(RelayMode.MANUAL, 2)
+            relay.set_mode(RelayMode.MANUAL_OVERRIDE, 2)
             relay.turn_on(2)
 
     The same arguments and methods as AsyncSmartRelay, which documents them,
@@ -242,40 +242,63 @@ class SmartRelay(_SyncClient):
             )
         )
 
-    def variant(self) -> RelayVariant:
-        """Four single-phase channels or three-phase. Asked once, then remembered."""
-        return self._run(self._async.variant())
-
     def info(self) -> RelayInfo:
-        """The relay's serial number, variant, firmware version and clock."""
+        """The relay's serial number, firmware versions, network interfaces and clock."""
         return self._run(self._async.info())
 
     def read(self) -> RelayReading:
-        """The live measurements of all four channels and the state of each relay."""
+        """The live measurements of the four channels, and the state and mode of each relay group."""
         return self._run(self._async.read())
+
+    def read_groups(self) -> Tuple[RelayGroup, ...]:
+        """The relay groups that exist, with their state and mode, without the measurements."""
+        return self._run(self._async.read_groups())
 
     def read_harmonics(self) -> RelayHarmonics:
         """The spectrum of each channel's voltage and current. See AsyncSmartRelay.read_harmonics()."""
         return self._run(self._async.read_harmonics())
 
-    def turn_on(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
-        """Switch relays on (none given: all four) and wait until the relay reports
-        them on. Returns that reading. See AsyncSmartRelay.turn_on()."""
-        return self._run(self._async.turn_on(*channels, timeout=timeout))
+    def turn_on(self, *groups: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
+        """Switch relay groups on (none given: every group) and wait until the relay
+        reports them on. Returns a reading. See AsyncSmartRelay.turn_on()."""
+        return self._run(self._async.turn_on(*groups, timeout=timeout))
 
-    def turn_off(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
-        """Switch relays off (none given: all four) and wait until the relay reports
-        them off. Returns that reading. See AsyncSmartRelay.turn_on()."""
-        return self._run(self._async.turn_off(*channels, timeout=timeout))
+    def turn_off(self, *groups: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
+        """Switch relay groups off (none given: every group) and wait until the relay
+        reports them off. Returns a reading. See AsyncSmartRelay.turn_on()."""
+        return self._run(self._async.turn_off(*groups, timeout=timeout))
 
     def switch(self, states: Mapping[int, bool], *, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
-        """Switch several relays at once, some on and some off: switch({1: True, 4: False})."""
+        """Switch several groups at once, some on and some off: switch({1: True, 2: False})."""
         return self._run(self._async.switch(states, timeout=timeout))
 
-    def set_mode(self, mode: Union[RelayMode, str], *channels: int) -> None:
-        """Put channels (none given: all four) in manual mode, so they follow switch
-        commands, or back on their timetable. See AsyncSmartRelay.set_mode()."""
-        self._run(self._async.set_mode(mode, *channels))
+    def set_mode(
+        self, mode: Union[RelayMode, str], *groups: int, timeout: float = COMMAND_TIMEOUT
+    ) -> RelayReading:
+        """Give relay groups (none given: every group) a mode: SCHEDULE, MANUAL_OVERRIDE
+        (switch commands; also releases a locked group) or MANAGED. Waits until the relay
+        reports it, and returns a reading. See AsyncSmartRelay.set_mode()."""
+        return self._run(self._async.set_mode(mode, *groups, timeout=timeout))
+
+    def upload_https_certificate(
+        self, cert: CertSource, key: CertSource, ca: Optional[CertSource] = None
+    ) -> None:
+        """Not available yet: raises NotSupportedError. See AsyncSmartRelay.upload_https_certificate()."""
+        self._run(self._async.upload_https_certificate(cert, key, ca))
+
+    def https_certificate(self) -> Any:
+        """Not available yet: raises NotSupportedError. See AsyncSmartRelay.https_certificate()."""
+        return self._run(self._async.https_certificate())
+
+    def reset_https_certificate(self) -> None:
+        """Not available yet: raises NotSupportedError. See AsyncSmartRelay.reset_https_certificate()."""
+        self._run(self._async.reset_https_certificate())
+
+    def upload_mqtt_certificate(
+        self, cert: CertSource, key: CertSource, ca: Optional[CertSource] = None
+    ) -> None:
+        """Not available yet: raises NotSupportedError. See AsyncSmartRelay.upload_mqtt_certificate()."""
+        self._run(self._async.upload_mqtt_certificate(cert, key, ca))
 
     def watch(self, interval: float = MIN_INTERVAL, *, retry: bool = True) -> Iterator[RelayReading]:
         """Yield a reading every `interval` seconds (at least 3), for as long as the
