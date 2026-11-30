@@ -78,6 +78,9 @@ func wantError(t *testing.T, err error, kind error, says ...string) *Error {
 	if !errors.Is(err, kind) {
 		t.Fatalf("%q is not %v", err, kind)
 	}
+	if testing.Verbose() {
+		t.Log(err)
+	}
 	for _, s := range says {
 		if !strings.Contains(err.Error(), s) {
 			t.Errorf("%q doesn't say %q", err, s)

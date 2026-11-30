@@ -501,7 +501,7 @@ func classify(err error, reached bool) string {
 		return "untrusted"
 	}
 	var header tls.RecordHeaderError
-	if errors.As(err, &header) {
+	if errors.As(err, &header) || errors.Is(err, http.ErrSchemeMismatch) { // the latter: an HTTP answer to TLS
 		return "not_tls"
 	}
 	if alert, ok := remoteAlert(err); ok {
