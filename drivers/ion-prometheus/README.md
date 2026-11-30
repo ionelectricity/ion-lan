@@ -237,10 +237,10 @@ The exporter also serves prometheus_client's own metrics about itself: `process_
 [dashboards/ion.json](dashboards/ion.json) shows the relays and the HANblues. To add it to Grafana, go to Dashboards, then New, then Import, and upload the file. It uses the default Prometheus data source; the drop-downs at the top choose another, and the relays, relay groups and HANblues to show.
 
 - **Devices**: whether each device is up and its status, the relays' serial numbers and firmware versions, the HANblues' IDs.
-- **Relay power and energy**: active power per relay and per channel, energy per channel in hourly bars (imports up, exports down), and the energy over the dashboard's time range.
+- **Relay power and energy**: active power per relay and per channel, energy per channel in bars of 15 minutes or more (imports up, exports down), and the energy over the dashboard's time range.
 - **Relay voltage and current**: voltage and current per channel, frequency, power factor, harmonic distortion.
 - **Relay groups**: each group's relays on or off and its mode over time, and a table of the groups now: their channels, mode, cause, and whether they are on, locked and switchable.
-- **HANblue**: the meter's power, supply, cloud link and tariff in force; active power and voltage per phase; energy per tariff in hourly bars, and over the dashboard's time range.
+- **HANblue**: the meter's power, supply, cloud link and tariff in force; active power and voltage per phase; energy per tariff in bars of 15 minutes or more, and over the dashboard's time range.
 
 ## Security
 

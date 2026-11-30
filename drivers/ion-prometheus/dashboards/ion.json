@@ -345,7 +345,8 @@
             "align": "auto",
             "cellOptions": {
               "type": "auto"
-            }
+            },
+            "minWidth": 80
           }
         },
         "overrides": []
@@ -364,7 +365,9 @@
             "excludeByName": {
               "Time": true,
               "Value": true,
-              "__name__": true
+              "__name__": true,
+              "instance": true,
+              "job": true
             },
             "indexByName": {
               "device": 0,
@@ -418,7 +421,8 @@
             "align": "auto",
             "cellOptions": {
               "type": "auto"
-            }
+            },
+            "minWidth": 80
           }
         },
         "overrides": []
@@ -437,7 +441,9 @@
             "excludeByName": {
               "Time": true,
               "Value": true,
-              "__name__": true
+              "__name__": true,
+              "instance": true,
+              "job": true
             },
             "indexByName": {
               "device": 0,
@@ -611,13 +617,13 @@
       "type": "timeseries",
       "id": 11,
       "title": "Energy per channel",
-      "description": "From the channels' counters (ion_relay_channel_energy_*_joules_total), in kWh per bar: imports up, exports down.",
+      "description": "From the channels' counters (ion_relay_channel_energy_*_joules_total), in kWh per bar of 15 minutes or more: imports up, exports down.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 8,
+        "h": 9,
         "w": 12,
         "x": 0,
         "y": 19
@@ -682,7 +688,8 @@
           "instant": false
         }
       ],
-      "interval": "1h"
+      "interval": "15m",
+      "maxDataPoints": 200
     },
     {
       "type": "stat",
@@ -694,7 +701,7 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 8,
+        "h": 9,
         "w": 12,
         "x": 12,
         "y": 19
@@ -770,7 +777,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 27
+        "y": 28
       },
       "panels": []
     },
@@ -787,7 +794,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 28
+        "y": 29
       },
       "fieldConfig": {
         "defaults": {
@@ -851,7 +858,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 28
+        "y": 29
       },
       "fieldConfig": {
         "defaults": {
@@ -913,9 +920,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 6,
         "x": 0,
-        "y": 36
+        "y": 37
       },
       "fieldConfig": {
         "defaults": {
@@ -978,9 +985,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 36
+        "w": 6,
+        "x": 6,
+        "y": 37
       },
       "fieldConfig": {
         "defaults": {
@@ -1045,9 +1052,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 36
+        "w": 12,
+        "x": 12,
+        "y": 37
       },
       "fieldConfig": {
         "defaults": {
@@ -1119,7 +1126,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 44
+        "y": 45
       },
       "panels": []
     },
@@ -1136,21 +1143,13 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 45
+        "y": 46
       },
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
+            "mode": "fixed",
+            "fixedColor": "#8e8e8e"
           },
           "mappings": [
             {
@@ -1219,21 +1218,13 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 45
+        "y": 46
       },
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
+            "mode": "fixed",
+            "fixedColor": "#8e8e8e"
           },
           "mappings": [
             {
@@ -1332,7 +1323,7 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 54
       },
       "fieldConfig": {
         "defaults": {
@@ -1340,7 +1331,8 @@
             "align": "auto",
             "cellOptions": {
               "type": "auto"
-            }
+            },
+            "minWidth": 80
           }
         },
         "overrides": [
@@ -1467,7 +1459,9 @@
               "Time": true,
               "Value #A": true,
               "Value #E": true,
-              "__name__": true
+              "__name__": true,
+              "instance": true,
+              "job": true
             },
             "indexByName": {
               "device": 0,
@@ -1499,7 +1493,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "ion_relay_group_mode{device=~\"$relay\", group=~\"$group\"} == 1",
+          "expr": "max by (device, group, channels, mode) (ion_relay_group_mode{device=~\"$relay\", group=~\"$group\"} == 1)",
           "legendFormat": "__auto",
           "refId": "A",
           "range": false,
@@ -1512,7 +1506,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "ion_relay_group_on{device=~\"$relay\", group=~\"$group\"}",
+          "expr": "max by (device, group, channels) (ion_relay_group_on{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "__auto",
           "refId": "B",
           "range": false,
@@ -1525,7 +1519,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "ion_relay_group_locked{device=~\"$relay\", group=~\"$group\"}",
+          "expr": "max by (device, group, channels) (ion_relay_group_locked{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "__auto",
           "refId": "C",
           "range": false,
@@ -1538,7 +1532,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "ion_relay_group_switchable{device=~\"$relay\", group=~\"$group\"}",
+          "expr": "max by (device, group, channels) (ion_relay_group_switchable{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "__auto",
           "refId": "D",
           "range": false,
@@ -1551,7 +1545,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "ion_relay_group_mode_cause{device=~\"$relay\", group=~\"$group\"}",
+          "expr": "max by (device, group, channels, cause) (ion_relay_group_mode_cause{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "__auto",
           "refId": "E",
           "range": false,
@@ -1569,7 +1563,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 59
+        "y": 60
       },
       "panels": []
     },
@@ -1586,7 +1580,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 60
+        "y": 61
       },
       "fieldConfig": {
         "defaults": {
@@ -1650,7 +1644,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 60
+        "y": 61
       },
       "fieldConfig": {
         "defaults": {
@@ -1731,7 +1725,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 60
+        "y": 61
       },
       "fieldConfig": {
         "defaults": {
@@ -1812,7 +1806,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 60
+        "y": 61
       },
       "fieldConfig": {
         "defaults": {
@@ -1876,7 +1870,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 64
+        "y": 65
       },
       "fieldConfig": {
         "defaults": {
@@ -1952,7 +1946,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 64
+        "y": 65
       },
       "fieldConfig": {
         "defaults": {
@@ -2007,16 +2001,16 @@
       "type": "timeseries",
       "id": 30,
       "title": "Meter energy per tariff",
-      "description": "From the meter's tariff counters (ion_hanblue_tariff_energy_imported_joules_total), in kWh per bar.",
+      "description": "From the meter's tariff counters (ion_hanblue_tariff_energy_imported_joules_total), in kWh per bar of 15 minutes or more.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 8,
+        "h": 9,
         "w": 12,
         "x": 0,
-        "y": 72
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
@@ -2066,7 +2060,8 @@
           "instant": false
         }
       ],
-      "interval": "1h"
+      "interval": "15m",
+      "maxDataPoints": 200
     },
     {
       "type": "stat",
@@ -2078,10 +2073,10 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 8,
+        "h": 9,
         "w": 12,
         "x": 12,
-        "y": 72
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
