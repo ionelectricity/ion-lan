@@ -104,6 +104,10 @@ def test_prometheus_scrapes_the_exporter(prometheus) -> None:
     assert prometheus.query("ion_hanblue_up")[0]["value"][1] == "1"
     assert prometheus.api("label/device/values", **{"match[]": "ion_relay_up"}) == ["kitchen"]
     assert prometheus.api("label/device/values", **{"match[]": "ion_hanblue_up"}) == ["meter"]
+    metadata = prometheus.api("metadata")
+    # Units come only with OpenMetrics, which Prometheus asks for and the exporter serves.
+    assert {"type": "gauge", "unit": "volts"} in [
+        {"type": entry["type"], "unit": entry["unit"]} for entry in metadata["ion_relay_channel_voltage_volts"]]
 
 
 def test_every_dashboard_query_runs(prometheus) -> None:
