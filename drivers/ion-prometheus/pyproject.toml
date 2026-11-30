@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ion-prometheus"
+dynamic = ["version"]
+description = "Prometheus exporter for the iON Smart Relay and the HANblue meter reader, on the local network"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Semitrónica" }]
+keywords = ["ion", "smart relay", "hanblue", "energy", "prometheus", "exporter", "grafana"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: No Input/Output (Daemon)",
+  "Intended Audience :: System Administrators",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Home Automation",
+  "Topic :: System :: Monitoring",
+  # Not on PyPI, by decision: remove this line when it's time to publish.
+  "Private :: Do Not Upload",
+]
+dependencies = [
+  "ion-lan>=0.2,<0.3",
+  "prometheus_client>=0.26,<0.27",
+]
+
+[project.scripts]
+ion-prometheus = "ion_prometheus.exporter:main"
+
+[project.urls]
+Source = "https://github.com/ionelectricity/ion-prometheus"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff"]
+
+[tool.hatch.version]
+path = "src/ion_prometheus/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ion_prometheus"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "src/ion_prometheus",
+  "tests",
+  "dashboards",
+  "deploy",
+  "config.example.ini",
+  "README.md",
+  "LICENSE",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]

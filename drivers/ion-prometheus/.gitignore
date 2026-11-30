@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv*/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# A configuration with real addresses and passcodes
+config.ini
+
+# Certificates and keys made by the tests or by hand
+*.pem
+*.key
