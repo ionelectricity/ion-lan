@@ -6,10 +6,12 @@ package ionlan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"iter"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -320,5 +322,80 @@ func TestEventCursorsAsJSON(t *testing.T) {
 		if !strings.Contains(data, want) {
 			t.Errorf("%s doesn't have %s", data, want)
 		}
+	}
+}
+
+// One client shared by goroutines that read, set modes, switch, watch, follow
+// the events and close its connection, all at once (run with -race): a client
+// is safe for that, and still sends one request at a time.
+func TestOneClientManyGoroutines(t *testing.T) {
+	sim := relaySim(t, simtest.Options{Groups: []int{1, 1, 2, 3}})
+	relay := connectStreams(t, sim, Options{CommandTimeout: 3 * time.Second})
+	ctx, cancel := context.WithTimeout(testContext(t), 2*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var unexpected []error
+	report := func(err error) {
+		switch {
+		case err == nil, ctx.Err() != nil:
+		case errors.Is(err, ErrRelayMode), errors.Is(err, ErrCommandTimeout):
+			// The two commanding goroutines get in each other's way: a mode
+			// change still under way, a command for a group the other moves.
+		default:
+			mu.Lock()
+			unexpected = append(unexpected, err)
+			mu.Unlock()
+		}
+	}
+	run := func(f func()) {
+		wg.Add(1)
+		go func() { defer wg.Done(); f() }()
+	}
+	for range 3 {
+		run(func() {
+			for ctx.Err() == nil {
+				_, err := relay.Read(ctx)
+				report(err)
+				_, err = relay.ReadGroups(ctx)
+				report(err)
+				_ = relay.URL()
+			}
+		})
+	}
+	for i := range 2 {
+		run(func() {
+			for n := 0; ctx.Err() == nil; n++ {
+				_, err := relay.SetMode(ctx, RelayModeManualOverride)
+				report(err)
+				_, err = relay.TurnOn(ctx, 1+i)
+				report(err)
+				_, err = relay.Switch(ctx, map[int]bool{1: n%2 == 0, 3: n%2 == 1})
+				report(err)
+			}
+		})
+	}
+	run(func() {
+		for _, err := range relay.Watch(ctx, tick) {
+			report(err)
+		}
+	})
+	run(func() {
+		for _, err := range relay.Events(ctx, &EventCursor{}, tick) {
+			report(err)
+		}
+	})
+	run(func() {
+		for ctx.Err() == nil {
+			_ = relay.Close()
+			time.Sleep(150 * time.Millisecond)
+		}
+	})
+	wg.Wait()
+	for _, err := range unexpected {
+		t.Error(err)
+	}
+	if most := sim.State(t)["max_in_flight"]; most != 1.0 {
+		t.Errorf("%v requests at once", most)
 	}
 }
