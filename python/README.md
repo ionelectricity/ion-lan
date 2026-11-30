@@ -274,6 +274,21 @@ except IonLanError as error:
     print("failed:", error)
 ```
 
+## Command line
+
+`python -m ion_lan` reads and switches a relay from a shell, with the same connection options (`--passcode`, `--https` or `--http`, `--ca-cert`, `--client-cert`, `--client-key`, `--insecure`, `--timeout`):
+
+```
+python -m ion_lan info 192.168.1.50
+python -m ion_lan read 192.168.1.50 --json             # one JSON object, as to_dict() gives it
+python -m ion_lan watch 192.168.1.50 --interval 5      # until Ctrl+C, or --count N readings
+python -m ion_lan mode 192.168.1.50 manual_override 2  # also releases a locked group
+python -m ion_lan switch 192.168.1.50 on 2             # no group numbers: every group
+python -m ion_lan read 192.168.1.60 --hanblue          # info, read and watch work for a HANblue too
+```
+
+It exits with 0 when the command worked, 1 when the device or the library refused it (the message goes to stderr), and 2 for wrong arguments.
+
 ## Units
 
 | Quantity | Unit |

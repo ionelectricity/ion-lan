@@ -26,6 +26,7 @@ Status of each part (drivers: build on a part once it says **ready**):
 - Not available yet, raising `NotSupportedError` until the firmware offers them: `upload_https_certificate()`, `https_certificate()`, `reset_https_certificate()`, `upload_mqtt_certificate()` and `discover()`.
 - HANblue: each `PhaseReading` has its `power_factor`.
 - Examples: `switch_group.py` and `switch-group.js` replace the channel examples.
+- Python: a small command line, `python -m ion_lan` with `info`, `read`, `watch`, `switch` and `mode`.
 - Test tooling: `make_certs.py` uses the `cryptography` package where the `openssl` command is missing.
 
 ### Removed
