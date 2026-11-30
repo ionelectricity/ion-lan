@@ -507,8 +507,14 @@ func (e *PowerQualityEvent) MarshalJSON() ([]byte, error) {
 		Time     string  `json:"time"`
 		Start    string  `json:"start"`
 		Duration float64 `json:"duration"`
-	}{EventTypePowerQualityEvent, plain(*e), isoTime(e.Time), isoTime(e.Start), e.Duration.Seconds()})
+	}{EventTypePowerQualityEvent, plain(*e), isoTime(e.Time), isoTime(e.Start), jsonSeconds(e.Duration)})
 }
+
+// jsonSeconds is d in seconds, as the Python package writes it. One division,
+// as Python's duration_ms / 1000: Duration.Seconds() adds the fraction to the
+// whole seconds, and that sum can end in another last digit (1.118 s would be
+// 1.1179999999999999).
+func jsonSeconds(d time.Duration) float64 { return float64(d) / float64(time.Second) }
 
 // HANblueInfo is what HANblue.Info returns.
 type HANblueInfo struct {
@@ -526,7 +532,7 @@ func (i HANblueInfo) MarshalJSON() ([]byte, error) {
 	type plain HANblueInfo
 	var interval *float64
 	if i.ReadInterval > 0 {
-		s := i.ReadInterval.Seconds()
+		s := jsonSeconds(i.ReadInterval)
 		interval = &s
 	}
 	return json.Marshal(struct {

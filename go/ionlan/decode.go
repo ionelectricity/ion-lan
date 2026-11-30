@@ -704,7 +704,7 @@ func hanblueInfo(cloudStatus any) (HANblueInfo, error) {
 	info := HANblueInfo{DeviceID: text(s, "thing_name"), CloudConnected: s["mqtt_connected"] == true}
 	// Seconds between meter reads, at least 10.
 	if interval, ok := s["publish_frequency"].(float64); ok && interval > 0 {
-		info.ReadInterval = time.Duration(interval * float64(time.Second))
+		info.ReadInterval = time.Duration(math.Round(interval * float64(time.Second))) // rounded, so it encodes back to the same seconds
 	}
 	return info, nil
 }

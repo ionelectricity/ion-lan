@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"time"
 )
 
 var fixturesDir = filepath.Join("..", "..", "fixtures")
@@ -284,5 +285,43 @@ func TestFixtureHANblueInfo(t *testing.T) {
 			}
 			sameAsFixture(t, info, c.value(t, "expected"))
 		})
+	}
+}
+
+// Seconds in the JSON, to the last digit of Python's: a power-quality event's
+// duration is duration_ms / 1000 there, and a HANblue's read interval the
+// number it sent. The fixtures compare numbers within 1e-9, which would let a
+// last digit through.
+func TestSecondsInJSONAsPython(t *testing.T) {
+	for ms := int64(0); ms <= 100_000; ms++ {
+		if got, want := jsonSeconds(time.Duration(ms)*time.Millisecond), float64(ms)/1000; got != want {
+			t.Fatalf("%d ms: %v s, Python writes %v", ms, got, want)
+		}
+	}
+	written := func(value any, key string) string {
+		t.Helper()
+		text, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(text, &fields); err != nil {
+			t.Fatal(err)
+		}
+		return string(fields[key])
+	}
+	if got := written(&PowerQualityEvent{Duration: 1118 * time.Millisecond}, "duration"); got != "1.118" {
+		t.Errorf("1118 ms: %s", got)
+	}
+	for _, sent := range []string{"10", "60", "10.274", "12.5"} {
+		var seconds float64
+		_ = json.Unmarshal([]byte(sent), &seconds)
+		info, err := hanblueInfo(map[string]any{"publish_frequency": seconds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := written(info, "read_interval"); got != sent {
+			t.Errorf("read interval %s s: %s", sent, got)
+		}
 	}
 }
