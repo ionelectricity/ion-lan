@@ -7,7 +7,7 @@ What the Python package `ion-lan` and the npm package `@ionelectricity/lan` retu
 - **Names**: Python uses snake_case and JavaScript camelCase. Otherwise the names are the same: `active_power` in Python is `activePower` in JavaScript. The tables below give both.
 - **Units**: SI, with energy in watt-hours: V, A, W, VA, var, Wh, varh and Hz. Power factor and harmonic distortion are ratios: 0.03 is 3 %. Durations are in seconds.
 - **Signs**: active power and power factor are negative while a circuit exports, for example behind a solar inverter.
-- **Numbering**: channels (1 to 4), phases (1 to 3) and tariffs start at 1, as on the devices.
+- **Numbering**: channels (1 to 4), relay groups (1 to 4), phases (1 to 3) and tariffs start at 1, as on the devices.
 - **Times**: in UTC. Python returns a timezone-aware `datetime`, JavaScript a `Date`.
 - **Missing values**: `None` in Python, `null` in JavaScript. The tables say "or null" where a value can be missing.
 - **Lists**: tuples in Python, read-only arrays in JavaScript.
@@ -31,15 +31,29 @@ Some fields take one of a few strings:
 
 | Set | Values |
 |---|---|
-| `RelayVariant` | `four_single_phase`, `three_phase` |
-| `RelayMode` | `timetable`, `manual` |
+| `RelayMode` | `schedule`, `manual_override`, `managed` (the modes `set_mode()` sets: `RelayMode.COMMANDABLE`); `schedule_override`, `local_control`, `timetable`, `fault`, `unknown` (reported only) |
 | `EventLog` | `system`, `power_quality` |
 | `DeviceEventKind` | `power_up`, `clock_changed`, `clock_synchronized`, `other` |
 | `PowerQualityKind` | `interruption`, `dip`, `swell`, `rapid_voltage_change`, `other` |
 
-Both packages export each set under the same name, with the same member names: `RelayMode.MANUAL` is `"manual"` in both. In Python each set is a `str` enum, so `RelayMode.MANUAL == "manual"` is true. In JavaScript each is a constant object, and TypeScript types the field as a union of the strings.
+Both packages export each set under the same name, with the same member names: `RelayMode.MANUAL_OVERRIDE` is `"manual_override"` in both. In Python each set is a `str` enum, so `RelayMode.MANUAL_OVERRIDE == "manual_override"` is true. In JavaScript each is a constant object, and TypeScript types the field as a union of the strings. `RelayMode.COMMANDABLE` is a tuple in Python and a frozen array in JavaScript; it isn't a member of the set.
 
-`other` stands for a kind this version of the package doesn't know, such as an event type added by newer firmware. The event's `raw_type` (`rawType`) then holds the device's own name for it.
+`other` stands for a kind this version of the package doesn't know, such as an event type added by newer firmware. The event's `raw_type` (`rawType`) then holds the device's own name for it. In the same way, `unknown` stands for a mode the package doesn't know.
+
+What the modes mean:
+
+| Mode | What drives the group | Takes switch commands | Locked |
+|---|---|---|---|
+| `schedule` | The relay's schedule | no | no |
+| `manual_override` | Switch commands. Setting it also releases a locked group | yes | no |
+| `managed` | The relay's demand management, within its limits; `mode_cause` says why it acted | no | no |
+| `schedule_override` | A switch command on top of the schedule, until the schedule's next event (firmware built for it) | yes | no |
+| `timetable` | The measuring chip's own timetable | no | no |
+| `local_control` | Switched by hand on the panel | no | yes |
+| `fault` | A protection tripped; `mode_cause` says which | no | yes |
+| `unknown` | A mode this package doesn't know | no | no |
+
+The causes the relay names after `managed` and `fault`: `energycredit`, `demandcontrol`, `highfrequency`, `lowfrequency`, `highve`, `lowve`, `overvoltage`, `undervoltage`, `currentuserlimit`, `apparentpoweruserlimit`, `maxcurrent`, `maxapparentpower`, `maxtemperature`. `mode_cause` (`modeCause`) holds the relay's word as it is, so a cause added by newer firmware comes through too.
 
 ## iON Smart Relay
 
@@ -50,26 +64,47 @@ What `info()` returns.
 | Python | JavaScript | Type | Meaning |
 |---|---|---|---|
 | `serial_number` | `serialNumber` | string | As printed on the device |
-| `variant` | `variant` | `RelayVariant` | Four single-phase channels, or three-phase |
-| `firmware_version` | `firmwareVersion` | string | The version of the measuring firmware |
+| `firmware_version` | `firmwareVersion` | string | The version of the firmware that runs the LAN API; empty when the relay doesn't say |
+| `controller_version` | `controllerVersion` | string | The version of the measuring chip's firmware |
 | `interfaces` | `interfaces` | list of strings | The network interfaces the firmware supports: `ethernet`, `wifi` |
 | `passcode_required` | `passcodeRequired` | boolean | Whether requests need the passcode |
 | `clock` | `clock` | time or null | The relay's clock when it answered; null when it isn't set |
 
 ### RelayReading
 
-What `read()` and `watch()` return, and what the switch methods return once the relay reports the change. The relay refreshes its measurements every 3 seconds.
+What `read()` and `watch()` return, and what the switch methods and `set_mode()` (`setMode()`) return once the relay reports the change. The relay refreshes its measurements every 3 seconds.
 
 | Python | JavaScript | Type | Meaning |
 |---|---|---|---|
 | `time` | `time` | time | When the relay measured |
-| `variant` | `variant` | `RelayVariant` | The relay's variant |
 | `stale` | `stale` | boolean | True when the measurements are more than 30 seconds old, which points to a fault inside the relay |
-| `channels` | `channels` | list of 4 `ChannelReading` | In order: the first is channel 1. Python also has `reading.channel(n)` |
-| `active_power` | `activePower` | number (W) | The sum over the channels; on a three-phase relay, over L1 to L3 |
+| `channels` | `channels` | list of 4 `ChannelReading` | In order: the first is channel 1 |
+| `groups` | `groups` | list of `RelayGroup` | The relay groups that exist, in order of their numbers |
+| `active_power` | `activePower` | number (W) | The sum over the four channels |
 | `energy_imported` | `energyImported` | number (Wh) | Summed the same way |
 | `energy_exported` | `energyExported` | number (Wh) | Summed the same way |
-| `neutral_current` | `neutralCurrent` | number (A) or null | On a three-phase relay, the current in the neutral (channel 4); null on a four-channel relay |
+
+Both packages have `reading.channel(n)`, which raises `ChannelError` for a number that isn't 1 to 4, and `reading.group(n)`, which raises `GroupError` for a group without channels. In JavaScript they are methods that JSON leaves out.
+
+The groups come from three answers that the relay gives one after the other: which group each channel is in, the groups' relay states and their modes. While an installer regroups the channels, these can disagree for a moment; a reading then holds only the groups that the first two share, and the next reading has them all.
+
+### RelayGroup
+
+One of a reading's `groups`; `read_groups()` (`readGroups()`) returns them alone. The channels of a group switch together, and the group has one mode.
+
+| Python | JavaScript | Type | Meaning |
+|---|---|---|---|
+| `group` | `group` | integer | 1 to 4 |
+| `channels` | `channels` | list of integers | The channels in the group, in order |
+| `on` | `on` | boolean | Whether the group's relays are on, as the relay reports them |
+| `pending` | `pending` | boolean or null | The state a switch command is still moving the relays to; null when no command is under way |
+| `mode` | `mode` | `RelayMode` | What drives the group |
+| `mode_cause` | `modeCause` | string or null | Why demand management acted or a protection tripped, such as `demandcontrol` or `overvoltage`; null otherwise |
+| `mode_pending` | `modePending` | `RelayMode` or null | The mode a mode change is still on its way to; null when none is |
+| `locked` | `locked` | boolean | True for `fault` and `local_control`: the group takes no command until `set_mode(RelayMode.MANUAL_OVERRIDE, group)` releases it. A property in Python |
+| `switchable` | `switchable` | boolean | True for `manual_override` and `schedule_override`: the switch methods can switch the group. A property in Python |
+
+`to_dict()` includes `locked` and `switchable`, as JavaScript's objects do.
 
 ### ChannelReading
 
@@ -78,9 +113,9 @@ One of a reading's four `channels`.
 | Python | JavaScript | Type | Meaning |
 |---|---|---|---|
 | `channel` | `channel` | integer | 1 to 4 |
+| `group` | `group` | integer | The relay group the channel is in |
 | `relay_on` | `relayOn` | boolean | Whether the channel's relay is closed, so power flows |
-| `mode` | `mode` | `RelayMode` or null | Whether the channel follows its timetable or takes switch commands; null if the firmware doesn't say |
-| `voltage` | `voltage` | number (V) | RMS. On a three-phase relay, channel 4 reads neutral to earth |
+| `voltage` | `voltage` | number (V) | RMS |
 | `current` | `current` | number (A) | RMS |
 | `active_power` | `activePower` | number (W) | Negative while exporting |
 | `apparent_power` | `apparentPower` | number (VA) | |
@@ -126,7 +161,7 @@ What `events()` yields, in the order the relay logged them. In JavaScript, `moni
 
 ### RelayChanged
 
-Relays switched, for whatever reason: a command, the timetable or the protection. `type` is `relay_changed`.
+Relays switched, for whatever reason: a command, the schedule, demand management or a protection. `type` is `relay_changed`. The relay logs the change per channel, so a group's switch shows as each of its channels switching.
 
 | Python | JavaScript | Type | Meaning |
 |---|---|---|---|
@@ -222,6 +257,7 @@ What `read()` and `watch()` return: what the meter reported when the HANblue las
 | `voltage` | `voltage` | number (V) or null | |
 | `current` | `current` | number (A) or null | |
 | `active_power` | `activePower` | number (W) or null | Negative while exporting |
+| `power_factor` | `powerFactor` | number or null | 0 to 1 |
 
 ### TariffReading
 

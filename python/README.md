@@ -2,7 +2,7 @@
 
 Read and control iON devices over your local network, from Python 3.9 or newer:
 
-- **iON Smart Relay**: four monitored circuits, each with a relay. It comes as a four-channel single-phase relay or as a three-phase relay.
+- **iON Smart Relay**: four monitored circuits, whose relays switch in relay groups.
 - **HANblue**: a reader for the electricity meter's customer port.
 
 The library talks to the device directly. It needs no cloud account and no internet connection, and it returns typed results in SI units.
@@ -57,22 +57,47 @@ A client opens one connection and sends one request at a time. Close it when you
 
 ## Reading the relay
 
-`read()` returns a `RelayReading` with the four channels and some totals. The relay refreshes its measurements every 3 seconds.
+`read()` returns a `RelayReading`: the four channels' measurements, the state of each relay group, and some totals. The relay refreshes its measurements every 3 seconds.
 
 ```python
 reading = relay.read()
 print(reading.time)                      # when the relay measured (UTC)
-print(reading.active_power, "W")         # the total over the channels
+print(reading.active_power, "W")         # the total over the four channels
 ch2 = reading.channel(2)                 # or reading.channels[1]
 print(ch2.voltage, "V", ch2.current, "A", ch2.power_factor, ch2.energy_imported, "Wh")
-print(ch2.relay_on, ch2.mode)            # True or False; RelayMode.MANUAL or RelayMode.TIMETABLE
+print(ch2.relay_on, ch2.group)           # True or False; the group channel 2 is in
+for group in reading.groups:             # the groups that exist
+    print(group.group, group.channels, group.on, group.mode, group.mode_cause)
 ```
 
-Each `ChannelReading` has: `channel` (1 to 4), `relay_on`, `mode`, `voltage`, `current`, `active_power`, `apparent_power`, `power_factor`, `frequency`, `energy_imported`, `energy_exported`, `voltage_thd` and `current_thd`. Active power and power factor are negative while the circuit exports, for example behind a solar inverter.
+Each `ChannelReading` has: `channel` (1 to 4), `group`, `relay_on`, `voltage`, `current`, `active_power`, `apparent_power`, `power_factor`, `frequency`, `energy_imported`, `energy_exported`, `voltage_thd` and `current_thd`. Active power and power factor are negative while the circuit exports, for example behind a solar inverter.
 
-`reading.stale` is True when the measurements are more than 30 seconds old, which points to a fault inside the relay.
+`reading.stale` is True when the measurements are more than 30 seconds old, which points to a fault inside the relay. `read_groups()` returns only the groups, without the measurements, and is quicker.
 
-`info()` returns the serial number, the variant, the firmware version, the network interfaces, whether a passcode is required, and the relay's clock.
+`info()` returns the serial number, the version of the firmware (`firmware_version`) and of the measuring chip (`controller_version`), the network interfaces, whether a passcode is required, and the relay's clock.
+
+### Relay groups
+
+The relay switches its channels in groups. Each channel is in one group, the channels of a group switch together, and each group has one mode. An installer sets the groups up; as the relay leaves the factory, each channel is a group of its own. A group exists while at least one channel is in it, so a relay has one to four groups, numbered 1 to 4.
+
+A `RelayGroup` has: `group`, `channels` (in order), `on`, `pending` (the state a switch command is still moving it to, or None), `mode`, `mode_cause`, `mode_pending` (the mode a mode change is on its way to, or None), and the properties `locked` and `switchable`. `reading.group(n)` raises `GroupError` for a group without channels.
+
+The mode says what drives the group:
+
+| `RelayMode` | What drives the group |
+|---|---|
+| `SCHEDULE` | The relay's schedule. |
+| `MANUAL_OVERRIDE` | Switch commands: `turn_on()`, `turn_off()`, `switch()`. |
+| `MANAGED` | The relay's demand management, within the limits it was given. `mode_cause` says why it acted, such as `"demandcontrol"`. |
+| `SCHEDULE_OVERRIDE` | A switch command on top of the schedule, until the schedule's next event. Only on firmware built for it. Takes switch commands. |
+| `TIMETABLE` | The measuring chip's own timetable. |
+| `LOCAL_CONTROL` | Someone switched the group by hand on the panel. Locked. |
+| `FAULT` | A protection tripped; `mode_cause` says which, such as `"overvoltage"`. Locked. |
+| `UNKNOWN` | A mode this library doesn't know. |
+
+`set_mode()` chooses one of the first three, `RelayMode.COMMANDABLE`. The relay only reports the others.
+
+When an installer regroups the channels, the next reading shows the new groups.
 
 ### Harmonics
 
@@ -86,34 +111,51 @@ print(voltage[3] / voltage[1])           # the third harmonic as a share of the 
 
 The values are magnitudes on the relay's own scale, from 0 to 1, as the relay reports them. Comparing them with each other, as above, doesn't depend on that scale. `harmonics.stale` is True when the relay's measurements are more than 30 seconds old.
 
-### Three-phase relays
+## Switching relay groups
 
-On a three-phase relay, channels 1 to 3 measure phases L1 to L3, channel 4 measures the neutral, and one relay switches all of them. `reading.active_power` and the energy totals add up L1 to L3, and `reading.neutral_current` is the current in the neutral. Switch it with `turn_on()` and `turn_off()` without channel numbers. `relay.variant()` tells the two kinds apart.
-
-## Switching relays
-
-Each channel either follows its **timetable** or takes **manual** commands. A channel that follows its timetable ignores switch commands, so put it in manual mode first:
+A group takes switch commands only in manual override, so give it that mode first:
 
 ```python
 from ion_lan import RelayMode
 
-relay.set_mode(RelayMode.MANUAL, 2)      # channel 2 now takes commands
-relay.turn_on(2)                         # returns once the relay reports channel 2 on
+relay.set_mode(RelayMode.MANUAL_OVERRIDE, 2)   # group 2 now takes commands
+relay.turn_on(2)                               # returns once the relay reports group 2 on
 relay.turn_off(2)
-relay.set_mode(RelayMode.TIMETABLE, 2)   # back to the timetable, and to the timetable's state
+relay.set_mode(RelayMode.SCHEDULE, 2)          # back to its schedule, and to the schedule's state
+relay.set_mode(RelayMode.MANAGED, 2)           # or under demand management
 
-relay.set_mode(RelayMode.MANUAL)         # all four channels
-relay.turn_off(1, 3)                     # several channels
-relay.switch({1: True, 4: False})        # some on and some off, on a four-channel relay
+relay.set_mode(RelayMode.MANUAL_OVERRIDE)      # every group
+relay.turn_off(1, 3)                           # several groups
+relay.switch({1: True, 2: False})              # some on and some off
 ```
 
-Without channel numbers, `turn_on()`, `turn_off()` and `set_mode()` apply to all four channels.
+Without group numbers, `turn_on()`, `turn_off()` and `set_mode()` apply to every group.
 
-The relay needs 3 seconds between a mode change and a switch command. The library waits for them, so your code needs no pause of its own.
+`set_mode()` waits until the relay reports the new mode, and returns a reading. It sends nothing when the groups have the mode already. The relay needs 3 seconds between a mode change and a switch command; the library waits for them, so your code needs no pause of its own.
 
-The switch methods wait until the relay reports the new state, and return that reading. If the relay doesn't report it within `timeout` seconds (10 by default), they raise `CommandTimeoutError`. The relay keeps trying, and `read()` shows when it gets there. A channel held off by its protection is one reason this can happen.
+The switch methods check the groups first, and send nothing when one of them can't take the command:
 
-A switch command for a channel in timetable mode raises `TimetableModeError` and sends nothing. Its `channels` attribute names the channels that follow their timetable.
+- `GroupError`: the group doesn't exist (no channel is in it).
+- `RelayLockedError`: the group is locked (see below).
+- `RelayModeError`: the group's mode doesn't take switch commands: its schedule or demand management drives it. The message names the groups and their modes, and `groups` lists them. Use `set_mode(RelayMode.MANUAL_OVERRIDE, ...)` first.
+
+Then they send one command and wait until the relay reports each group in its new state, with no command pending, and return a reading. If that doesn't happen within `timeout` seconds (10 by default), they raise `CommandTimeoutError`, whose `groups` are the groups that didn't get there.
+
+### Releasing a locked group
+
+A group is locked when a protection tripped (`FAULT`) or when someone switched it by hand on the panel (`LOCAL_CONTROL`). A locked group takes no switch command and no other mode. `set_mode(RelayMode.MANUAL_OVERRIDE, group)` releases it, leaving its relays as they are:
+
+```python
+group = relay.read().group(2)
+if group.locked:
+    print("Group 2 is locked:", group.mode, group.mode_cause)   # fault overvoltage
+    relay.set_mode(RelayMode.MANUAL_OVERRIDE, 2)                # the release, once the cause is dealt with
+relay.turn_on(2)
+```
+
+Check why the group locked before releasing it: a protection trips for a reason. Once released, the group is in manual override, and `set_mode()` can give it another mode.
+
+When the relay refuses a mode change, for example while another one is still under way, `set_mode()` raises `RelayModeError` with the relay's reason.
 
 ## Watching for changes
 
@@ -126,7 +168,7 @@ for reading in relay.watch(interval=5):  # at least 3 seconds
 
 `events()` yields what happens on the relay, as it happens:
 
-- `RelayChanged`: relays switched, for whatever reason: a command, the timetable or the protection. `changes` lists each channel that switched and its new state, and `before` and `after` hold all four states.
+- `RelayChanged`: relays switched, for whatever reason: a command, the schedule, demand management or a protection. `changes` lists each channel that switched and its new state, and `before` and `after` hold all four states.
 - `PowerQualityEvent`: a voltage event on one channel: an interruption, a dip, a swell or a rapid voltage change, with its start, its duration in seconds and its voltage.
 - `DeviceEvent`: the relay powered up, or its clock was set or synchronised.
 
@@ -207,13 +249,30 @@ Every error is an `IonLanError`, so one `except IonLanError` catches them all.
 | `TLSError` | HTTPS couldn't be set up: the device's certificate isn't trusted, or `https=True` was passed for a device without HTTPS. |
 | `AuthenticationError` | The passcode is wrong or missing, or the client certificate is missing or refused. |
 | `DeviceBusyError` | The device was still busy after a few retries. |
+| `DeviceNotReadyError` | The relay is still starting: it hasn't read its relays since it powered up. Also a `DeviceBusyError`. Try again in a few seconds. |
 | `NoDataError` | The device has no data for this request yet. |
 | `DeviceError` | The device reported an error or sent an answer the library can't read, or it isn't the kind of device the client is for. |
-| `TimetableModeError` | A switch command for a channel that follows its timetable. Nothing was sent. |
-| `CommandTimeoutError` | The relay accepted a command but didn't report the change in time. |
-| `ChannelError` | A channel number that doesn't exist, or channel numbers for a three-phase relay. Also a `ValueError`. |
+| `GroupError` | A relay group that doesn't exist. Also a `ValueError`. |
+| `RelayModeError` | A switch command for a group whose mode doesn't take it, or a mode change the relay refused. `groups` names the groups. |
+| `RelayLockedError` | A command for a locked group, other than its release. Also a `RelayModeError`. |
+| `CommandTimeoutError` | The relay accepted a command but didn't report the change in time. `groups` names the groups. |
+| `ChannelError` | A channel number that doesn't exist. Also a `ValueError`. |
+| `NotSupportedError` | Something the relay's firmware doesn't offer over the local network yet. |
 
-The messages say what went wrong and, where it helps, what to pass instead.
+The messages say what went wrong and, where it helps, what to pass instead:
+
+```python
+from ion_lan import IonLanError, RelayLockedError, RelayModeError
+
+try:
+    relay.turn_on(2)
+except RelayLockedError as error:        # first: it is also a RelayModeError
+    print("locked:", error.groups)
+except RelayModeError as error:
+    print(error)                         # names the groups' modes and what to call first
+except IonLanError as error:
+    print("failed:", error)
+```
 
 ## Units
 
@@ -232,7 +291,7 @@ The messages say what went wrong and, where it helps, what to pass instead.
 | Times | timezone-aware `datetime` in UTC |
 | Durations, intervals, timeouts | seconds |
 
-Channels, phases and tariffs are numbered from 1. Every result is a frozen data class; `to_dict()` turns it into JSON-ready values (times as ISO 8601 text, enums as text). The JavaScript package returns the same values, with camelCase names.
+Channels, relay groups, phases and tariffs are numbered from 1. Every result is a frozen data class; `to_dict()` turns it into JSON-ready values (times as ISO 8601 text, enums as text). The JavaScript package returns the same values, with camelCase names.
 
 ## Trying it without a device
 
@@ -243,7 +302,7 @@ python3 simulator/ion_sim.py relay --port 8080
 python3 python/examples/read_relay.py 127.0.0.1:8080
 ```
 
-`python3 simulator/ion_sim.py --help` lists its options: the three-phase variant, a passcode, HTTPS, mTLS and the HANblue. It imitates the devices' firmware closely enough for the tests, but it is a test tool, not a description of the devices.
+`python3 simulator/ion_sim.py --help` lists its options: the relay groups (`--groups 1,1,1,2`), schedule overrides, a relay that is starting, a passcode, HTTPS, mTLS and the HANblue. It imitates the devices' firmware closely enough for the tests, but it is a test tool, not a description of the devices.
 
 ## Examples
 
@@ -252,13 +311,15 @@ python3 python/examples/read_relay.py 127.0.0.1:8080
 | Example | What it does |
 |---|---|
 | [read_relay.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/read_relay.py) | Prints the relay's details and a table of its channels |
-| [switch_channel.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/switch_channel.py) | Puts a channel in manual mode and switches it on or off |
+| [switch_group.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/switch_group.py) | Puts a relay group in manual override and switches it on or off; releases a locked group when asked |
 | [log_events.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/log_events.py) | Prints the relay's events, and carries on where it stopped after a restart |
 | [watch_hanblue.py](https://github.com/ionelectricity/ion-lan/blob/main/python/examples/watch_hanblue.py) | Prints each new meter reading of a HANblue |
 
 ## What the library covers
 
-It reads measurements and events, and switches relays. It leaves out what belongs to installation and maintenance: Wi-Fi and Bluetooth setup, firmware updates, resets, protection thresholds, timetables and cloud settings. Use the iON app or the device's own web page for those.
+It reads measurements and events, switches relay groups and sets their modes. It leaves out what belongs to installation and maintenance: grouping the channels, Wi-Fi and Bluetooth setup, firmware updates, resets, protection thresholds, timetables and cloud settings. Use the iON app or the device's own web page for those.
+
+Some methods are there already for what the relay's firmware doesn't offer over the local network yet. They raise `NotSupportedError` until it does: `upload_https_certificate()`, `https_certificate()` and `reset_https_certificate()` (the relay's own HTTPS certificate), `upload_mqtt_certificate()` (a client certificate for an MQTT broker of your own), and `discover()`, which will find the devices on the network.
 
 The library follows the devices' current firmware. When the firmware's API changes, a new version of the library will speak it, and code written for this one keeps working.
 
@@ -270,7 +331,7 @@ python3 -m venv .venv && .venv/bin/pip install -e . pytest anyio
 .venv/bin/python -m pytest
 ```
 
-The tests start the simulator on local ports and make throwaway certificates with the `openssl` command. They also check the shared fixtures in the [fixtures](https://github.com/ionelectricity/ion-lan/tree/main/fixtures) folder at the repository root, which the JavaScript package decodes the same way.
+The tests start the simulator on local ports and make throwaway certificates with the `openssl` command, or with the `cryptography` package where that command is missing. They also check the shared fixtures in the [fixtures](https://github.com/ionelectricity/ion-lan/tree/main/fixtures) folder at the repository root, which the JavaScript package decodes the same way.
 
 ## Licence
 

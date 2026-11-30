@@ -2,15 +2,36 @@
 
 ## 0.2.0 (in progress, branch marathon/pip-npm-drivers)
 
-The relay firmware replaced its two build variants with relay groups and its bitmask commands with `/api/relays` and `/api/relays/modes`. 0.2.0 follows it; there are no users yet, so the interface changes without a deprecation period. The full interface is in the internal spec (`prompts-for-november-marathon/pip-npm-drivers/SPEC.md`, section 3).
+The relay's firmware replaced its two build variants with relay groups, and its bitmask commands with `/api/relays` and `/api/relays/modes`, keyed by group and changed with PATCH. 0.2.0 follows it. Nothing was published before, so the interface changes without a deprecation period. Python names are given; JavaScript uses the same names in camelCase.
 
 Status of each part (drivers: build on a part once it says **ready**):
 
 - Simulator and fixtures with relay groups: ready (commit 5ca42d5). `python3 simulator/ion_sim.py relay --groups 1,1,1,2 [--timetable-overrides] [--not-ready 5]`; `/__sim/control` takes `{"fault": {"2": "overvoltage"}}`, `{"local_control": {"2": true}}`, `{"chip_mode": {"1": "managed_demandcontrol"}}`, `{"groups": [1, 2, 2, 3]}` (see `RelayDevice.control()`).
-- Python package: ready (commit 08142c8), the full interface of SPEC section 3 including the stubs; 157 tests pass on Python 3.9, 3.11 and 3.12. Install from a clone of this branch: `pip install -e <clone>/python`.
+- Python package: ready (commit 08142c8), the whole interface below, stubs included; 157 tests pass on Python 3.9, 3.11 and 3.12. Install from a clone of this branch: `pip install -e <clone>/python`.
 - JavaScript package: ready (commit 56bea0a), the same interface in camelCase (`turnOn(groups?, {timeoutSeconds})`, `setMode(mode, groups?, options)` resolving to a reading, `readGroups()`, `reading.group(n)`, `RelayMode.COMMANDABLE`, the stubs and `discover()`); 132 tests pass on Node 18, 22 and 24. Build from a clone of this branch: `cd <clone>/js && npm install && npm run build`.
-- Docs (README, data model, compatibility): not started
+- Docs (READMEs, data model, compatibility, this entry): ready.
+
+### Relay groups
+
+- Each channel is in one relay group (1 to 4); a group exists while a channel is in it, and its channels switch together. Readings have `groups`, a list of `RelayGroup` (`group`, `channels`, `on`, `pending`, `mode`, `mode_cause`, `mode_pending`, and `locked` and `switchable`), and each `ChannelReading` has its `group`. `reading.group(n)` raises `GroupError` for a group without channels. `read_groups()` reads only the groups.
+- `turn_on(*groups)`, `turn_off(*groups)` and `switch({group: on})` address groups; no groups means every group. Before sending anything they raise `GroupError` for a group that doesn't exist, `RelayLockedError` for a locked group, and `RelayModeError` for a group whose mode doesn't take switch commands, naming the groups and their modes. They send one command and wait until each group reports its new state with no command pending.
+- `set_mode(mode, *groups, timeout=10)` takes `RelayMode.SCHEDULE`, `MANUAL_OVERRIDE` or `MANAGED` (`RelayMode.COMMANDABLE`). `MANUAL_OVERRIDE` also releases a locked group (`FAULT`, `LOCAL_CONTROL`), the only mode a locked group takes. It sends nothing when the groups have the mode already, turns the relay's refusal into `RelayModeError` with the relay's reason, waits until the change has settled, and returns a reading. The 3 s pause between a mode change and the next switch command stays.
+- `RelayMode` has the firmware's modes: `SCHEDULE`, `MANUAL_OVERRIDE`, `MANAGED`, `SCHEDULE_OVERRIDE`, `LOCAL_CONTROL`, `TIMETABLE`, `FAULT` and `UNKNOWN`. A mode the package doesn't know reads as `UNKNOWN`.
+- The group map is kept and read again every minute, or at once when the relay's answers name other groups (an installer regrouped the channels).
+- New errors: `GroupError` (also a `ValueError` in Python), `RelayModeError` with `groups`, `RelayLockedError` (a `RelayModeError`), `DeviceNotReadyError` (a `DeviceBusyError`, for a relay that is still starting; asked again a few times first) and `NotSupportedError`. `CommandTimeoutError` names `groups`.
+
+### Other changes
+
+- `RelayInfo` has `firmware_version` (the firmware that runs the LAN API) and `controller_version` (the measuring chip's firmware).
+- Not available yet, raising `NotSupportedError` until the firmware offers them: `upload_https_certificate()`, `https_certificate()`, `reset_https_certificate()`, `upload_mqtt_certificate()` and `discover()`.
+- HANblue: each `PhaseReading` has its `power_factor`.
+- Examples: `switch_group.py` and `switch-group.js` replace the channel examples.
+- Test tooling: `make_certs.py` uses the `cryptography` package where the `openssl` command is missing.
+
+### Removed
+
+`RelayVariant`, `variant()`, `RelayInfo.variant`, `RelayReading.variant`, `RelayReading.neutral_current`, `ChannelReading.mode`, `RelayMode.MANUAL`, `RelayMode.TIMETABLE` as a mode `set_mode()` takes (the relay now only reports it), `TimetableModeError`, switching by channel, and the three-phase rules. The packages no longer send the old bitmask commands.
 
 ## 0.1.0 (2026-10-31)
 
-First version, never published: the relay's v1 LAN API (variants, bitmask commands) and the HANblue.
+First version, never published: the relay's first LAN API (build variants, bitmask commands) and the HANblue.

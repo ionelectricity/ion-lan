@@ -2,7 +2,7 @@
 
 Read and control iON devices over your local network, from Node.js 18 or newer:
 
-- **iON Smart Relay**: four monitored circuits, each with a relay. It comes as a four-channel single-phase relay or as a three-phase relay.
+- **iON Smart Relay**: four monitored circuits, whose relays switch in relay groups.
 - **HANblue**: a reader for the electricity meter's customer port.
 
 The library talks to the device directly. It needs no cloud account and no internet connection, and it returns typed results in SI units. It has no dependencies, and its TypeScript types come with it.
@@ -31,7 +31,7 @@ The package isn't on npm yet. Until it is, build it from a checkout of the repos
 ```
 git clone https://github.com/ionelectricity/ion-lan
 cd ion-lan/js && npm install && npm pack
-cd /your/project && npm install /path/to/ion-lan/js/ionelectricity-lan-0.1.0.tgz
+cd /your/project && npm install /path/to/ion-lan/js/ionelectricity-lan-0.2.0.tgz
 ```
 
 The library uses Node's own `http` and `https` modules, so it runs in Node.js, not in a browser.
@@ -68,22 +68,48 @@ A client keeps one connection open and sends one request at a time; requests mad
 
 ## Reading the relay
 
-`read()` resolves to a reading of the four channels, with some totals. The relay refreshes its measurements every 3 seconds.
+`read()` resolves to a reading: the four channels' measurements, the state of each relay group, and some totals. The relay refreshes its measurements every 3 seconds.
 
 ```js
 const reading = await relay.read();
 console.log(reading.time);                // when the relay measured, as a Date
-console.log(reading.activePower, 'W');    // the total over the channels
-const ch2 = reading.channels[1];          // channels[0] is channel 1
+console.log(reading.activePower, 'W');    // the total over the four channels
+const ch2 = reading.channel(2);           // or reading.channels[1]
 console.log(ch2.voltage, 'V', ch2.current, 'A', ch2.powerFactor, ch2.energyImported, 'Wh');
-console.log(ch2.relayOn, ch2.mode);       // true or false; 'manual' or 'timetable'
+console.log(ch2.relayOn, ch2.group);      // true or false; the group channel 2 is in
+for (const group of reading.groups) {     // the groups that exist
+  console.log(group.group, group.channels, group.on, group.mode, group.modeCause);
+}
 ```
 
-Each channel has: `channel` (1 to 4), `relayOn`, `mode`, `voltage`, `current`, `activePower`, `apparentPower`, `powerFactor`, `frequency`, `energyImported`, `energyExported`, `voltageThd` and `currentThd`. Active power and power factor are negative while the circuit exports, for example behind a solar inverter.
+Each channel has: `channel` (1 to 4), `group`, `relayOn`, `voltage`, `current`, `activePower`, `apparentPower`, `powerFactor`, `frequency`, `energyImported`, `energyExported`, `voltageThd` and `currentThd`. Active power and power factor are negative while the circuit exports, for example behind a solar inverter.
 
-`reading.stale` is true when the measurements are more than 30 seconds old, which points to a fault inside the relay.
+`reading.stale` is true when the measurements are more than 30 seconds old, which points to a fault inside the relay. `readGroups()` resolves to the groups only, without the measurements, and is quicker.
 
-`info()` resolves to the relay's `serialNumber`, `variant`, `firmwareVersion`, network `interfaces`, whether a passcode is required (`passcodeRequired`), and its `clock`.
+`info()` resolves to the relay's `serialNumber`, the versions of its firmware (`firmwareVersion`) and of its measuring chip (`controllerVersion`), its network `interfaces`, whether a passcode is required (`passcodeRequired`), and its `clock`.
+
+### Relay groups
+
+The relay switches its channels in groups. Each channel is in one group, the channels of a group switch together, and each group has one mode. An installer sets the groups up; as the relay leaves the factory, each channel is a group of its own. A group exists while at least one channel is in it, so a relay has one to four groups, numbered 1 to 4.
+
+A group has: `group`, `channels` (in order), `on`, `pending` (the state a switch command is still moving it to, or null), `mode`, `modeCause`, `modePending` (the mode a mode change is on its way to, or null), `locked` and `switchable`. `reading.group(n)` throws a `GroupError` for a group without channels.
+
+The mode says what drives the group:
+
+| `RelayMode` | Value | What drives the group |
+|---|---|---|
+| `SCHEDULE` | `'schedule'` | The relay's schedule. |
+| `MANUAL_OVERRIDE` | `'manual_override'` | Switch commands: `turnOn()`, `turnOff()`, `switch()`. |
+| `MANAGED` | `'managed'` | The relay's demand management, within the limits it was given. `modeCause` says why it acted, such as `'demandcontrol'`. |
+| `SCHEDULE_OVERRIDE` | `'schedule_override'` | A switch command on top of the schedule, until the schedule's next event. Only on firmware built for it. Takes switch commands. |
+| `TIMETABLE` | `'timetable'` | The measuring chip's own timetable. |
+| `LOCAL_CONTROL` | `'local_control'` | Someone switched the group by hand on the panel. Locked. |
+| `FAULT` | `'fault'` | A protection tripped; `modeCause` says which, such as `'overvoltage'`. Locked. |
+| `UNKNOWN` | `'unknown'` | A mode this library doesn't know. |
+
+`setMode()` chooses one of the first three, `RelayMode.COMMANDABLE`. The relay only reports the others.
+
+When an installer regroups the channels, the next reading shows the new groups.
 
 ### Harmonics
 
@@ -97,32 +123,52 @@ console.log(voltage[3] / voltage[1]);           // the third harmonic as a share
 
 The values are magnitudes on the relay's own scale, from 0 to 1, as the relay reports them. Comparing them with each other, as above, doesn't depend on that scale. `harmonics.stale` is true when the relay's measurements are more than 30 seconds old.
 
-### Three-phase relays
+## Switching relay groups
 
-On a three-phase relay, channels 1 to 3 measure phases L1 to L3, channel 4 measures the neutral, and one relay switches all of them. `reading.activePower` and the energy totals add up L1 to L3, and `reading.neutralCurrent` is the current in the neutral. Switch it with `turnOn()` and `turnOff()` without channel numbers. `await relay.variant()` tells the two kinds apart: `'four_single_phase'` or `'three_phase'`.
-
-## Switching relays
-
-Each channel either follows its **timetable** or takes **manual** commands. A channel that follows its timetable ignores switch commands, so put it in manual mode first:
+A group takes switch commands only in manual override, so give it that mode first:
 
 ```js
-await relay.setMode('manual', 2);           // channel 2 now takes commands
-await relay.turnOn(2);                      // resolves once the relay reports channel 2 on
-await relay.turnOff(2);
-await relay.setMode('timetable', 2);        // back to the timetable, and to the timetable's state
+import { RelayMode } from '@ionelectricity/lan';
 
-await relay.setMode('manual');              // all four channels
-await relay.turnOff([1, 3]);                // a list of channels
-await relay.switch({ 1: true, 4: false });  // some on and some off, on a four-channel relay
+await relay.setMode(RelayMode.MANUAL_OVERRIDE, 2);  // group 2 now takes commands
+await relay.turnOn(2);                              // resolves once the relay reports group 2 on
+await relay.turnOff(2);
+await relay.setMode(RelayMode.SCHEDULE, 2);         // back to its schedule, and to the schedule's state
+await relay.setMode(RelayMode.MANAGED, 2);          // or under demand management
+
+await relay.setMode(RelayMode.MANUAL_OVERRIDE);     // every group
+await relay.turnOff([1, 3]);                        // a list of groups
+await relay.switch({ 1: true, 2: false });          // some on and some off
 ```
 
-Without channel numbers, `turnOn()`, `turnOff()` and `setMode()` apply to all four channels. `RelayMode.MANUAL` and `RelayMode.TIMETABLE` name the modes too.
+Without group numbers, `turnOn()`, `turnOff()` and `setMode()` apply to every group. The modes' values work too: `setMode('manual_override', 2)`.
 
-The relay needs 3 seconds between a mode change and a switch command. The library waits for them, so your code needs no pause of its own.
+`setMode()` waits until the relay reports the new mode, and resolves to a reading. It sends nothing when the groups have the mode already. The relay needs 3 seconds between a mode change and a switch command; the library waits for them, so your code needs no pause of its own.
 
-The switch methods wait until the relay reports the new state, and resolve to that reading. If the relay doesn't report it within `timeoutSeconds` (10 by default; `turnOn(2, { timeoutSeconds: 20 })` waits longer), they reject with a `CommandTimeoutError`. The relay keeps trying, and `read()` shows when it gets there. A channel held off by its protection is one reason this can happen.
+The switch methods check the groups first, and send nothing when one of them can't take the command:
 
-A switch command for a channel in timetable mode rejects with a `TimetableModeError` and sends nothing. Its `channels` property names the channels that follow their timetable.
+- `GroupError`: the group doesn't exist (no channel is in it).
+- `RelayLockedError`: the group is locked (see below).
+- `RelayModeError`: the group's mode doesn't take switch commands: its schedule or demand management drives it. The message names the groups and their modes, and `groups` lists them. Use `setMode(RelayMode.MANUAL_OVERRIDE, ...)` first.
+
+Then they send one command and wait until the relay reports each group in its new state, with no command pending, and resolve to a reading. If that doesn't happen within `timeoutSeconds` (10 by default; `turnOn(2, { timeoutSeconds: 20 })` waits longer), they reject with a `CommandTimeoutError`, whose `groups` are the groups that didn't get there. `setMode()` takes the same option.
+
+### Releasing a locked group
+
+A group is locked when a protection tripped (`'fault'`) or when someone switched it by hand on the panel (`'local_control'`). A locked group takes no switch command and no other mode. `setMode(RelayMode.MANUAL_OVERRIDE, group)` releases it, leaving its relays as they are:
+
+```js
+const group = (await relay.read()).group(2);
+if (group.locked) {
+  console.log('Group 2 is locked:', group.mode, group.modeCause);  // fault overvoltage
+  await relay.setMode(RelayMode.MANUAL_OVERRIDE, 2);               // the release, once the cause is dealt with
+}
+await relay.turnOn(2);
+```
+
+Check why the group locked before releasing it: a protection trips for a reason. Once released, the group is in manual override, and `setMode()` can give it another mode.
+
+When the relay refuses a mode change, for example while another one is still under way, `setMode()` rejects with a `RelayModeError` with the relay's reason.
 
 ## Watching for changes
 
@@ -136,7 +182,7 @@ for await (const reading of relay.watch({ intervalSeconds: 5 })) {  // at least 
 
 `events()` yields what happens on the relay, as it happens. Each event's `type` says what it is:
 
-- `'relay_changed'`: relays switched, for whatever reason: a command, the timetable or the protection. `changes` lists each channel that switched and its new state, and `before` and `after` hold all four states.
+- `'relay_changed'`: relays switched, for whatever reason: a command, the schedule, demand management or a protection. `changes` lists each channel that switched and its new state, and `before` and `after` hold all four states.
 - `'power_quality_event'`: a voltage event on one channel: an interruption, a dip, a swell or a rapid voltage change (`kind`), with its `start`, its `duration` in seconds and its `voltage`.
 - `'device_event'`: the relay powered up, or its clock was set or synchronised (`kind`).
 
@@ -227,22 +273,27 @@ Every error from the device, the network or the relay's rules is an `IonLanError
 | `TLSError` | HTTPS couldn't be set up: the device's certificate isn't trusted, a certificate file can't be loaded, or `https: true` was passed for a device without HTTPS. |
 | `AuthenticationError` | The passcode is wrong or missing, or the client certificate is missing or refused. |
 | `DeviceBusyError` | The device was still busy after a few retries. |
+| `DeviceNotReadyError` | The relay is still starting: it hasn't read its relays since it powered up. Also a `DeviceBusyError`. Try again in a few seconds. |
 | `NoDataError` | The device has no data for this request yet. |
 | `DeviceError` | The device reported an error or sent an answer the library can't read, or it isn't the kind of device the client is for. |
-| `TimetableModeError` | A switch command for a channel that follows its timetable. Nothing was sent. |
-| `CommandTimeoutError` | The relay accepted a command but didn't report the change in time. |
-| `ChannelError` | A channel number that doesn't exist, or channel numbers for a three-phase relay. |
+| `GroupError` | A relay group that doesn't exist. |
+| `RelayModeError` | A switch command for a group whose mode doesn't take it, or a mode change the relay refused. `groups` names the groups. |
+| `RelayLockedError` | A command for a locked group, other than its release. Also a `RelayModeError`. |
+| `CommandTimeoutError` | The relay accepted a command but didn't report the change in time. `groups` names the groups. |
+| `ChannelError` | A channel number that doesn't exist. |
+| `NotSupportedError` | Something the relay's firmware doesn't offer over the local network yet. |
 
 Other wrong arguments, such as a mode that doesn't exist or an interval below the minimum, throw the standard `TypeError` or `RangeError`. The messages say what went wrong and, where it helps, what to pass instead.
 
 ```js
-import { IonLanError, TimetableModeError } from '@ionelectricity/lan';
+import { IonLanError, RelayLockedError, RelayModeError } from '@ionelectricity/lan';
 
 try {
   await relay.turnOn(2);
 } catch (error) {
-  if (error instanceof TimetableModeError) console.log('Put channels', error.channels, 'in manual mode first.');
-  else if (error instanceof IonLanError) console.log(error.message);
+  if (error instanceof RelayLockedError) console.log('Locked:', error.groups);  // first: it is also a RelayModeError
+  else if (error instanceof RelayModeError) console.log(error.message);          // names the modes and what to call first
+  else if (error instanceof IonLanError) console.log('Failed:', error.message);
   else throw error;
 }
 ```
@@ -264,7 +315,7 @@ try {
 | Times | `Date` |
 | Durations, intervals, timeouts | seconds; the options' names end in `Seconds` |
 
-Channels, phases and tariffs are numbered from 1. Every result is a plain object, typed read-only, and `JSON.stringify()` turns it into JSON, with times as ISO 8601 text. Values from a fixed set, such as `mode` or `kind`, are strings: `'manual'`, `'dip'` and so on. The exported objects `RelayMode`, `RelayVariant`, `EventLog`, `DeviceEventKind` and `PowerQualityKind` list them. The Python package returns the same values, with snake_case names.
+Channels, relay groups, phases and tariffs are numbered from 1. Every result is a plain object, typed read-only, and `JSON.stringify()` turns it into JSON, with times as ISO 8601 text; a reading's `channel()` and `group()` are methods, which JSON leaves out. Values from a fixed set, such as `mode` or `kind`, are strings: `'manual_override'`, `'dip'` and so on. The exported objects `RelayMode`, `EventLog`, `DeviceEventKind` and `PowerQualityKind` list them. The Python package returns the same values, with snake_case names.
 
 ## Trying it without a device
 
@@ -281,7 +332,7 @@ Then run an example against it in another terminal, from the same `js` folder:
 node examples/read-relay.js 127.0.0.1:8080
 ```
 
-`python3 ../simulator/ion_sim.py --help` lists the simulator's options: the three-phase variant, a passcode, HTTPS, mTLS and the HANblue. It imitates the devices' firmware closely enough for the tests, but it is a test tool, not a description of the devices.
+`python3 ../simulator/ion_sim.py --help` lists the simulator's options: the relay groups (`--groups 1,1,1,2`), schedule overrides, a relay that is starting, a passcode, HTTPS, mTLS and the HANblue. It imitates the devices' firmware closely enough for the tests, but it is a test tool, not a description of the devices.
 
 ## Examples
 
@@ -290,13 +341,15 @@ node examples/read-relay.js 127.0.0.1:8080
 | Example | What it does |
 |---|---|
 | [read-relay.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/read-relay.js) | Prints the relay's details and a table of its channels |
-| [switch-channel.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/switch-channel.js) | Puts a channel in manual mode and switches it on or off |
+| [switch-group.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/switch-group.js) | Puts a relay group in manual override and switches it on or off; releases a locked group when asked |
 | [log-events.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/log-events.js) | Prints the relay's events, and carries on where it stopped after a restart |
 | [watch-hanblue.js](https://github.com/ionelectricity/ion-lan/blob/main/js/examples/watch-hanblue.js) | Prints each new meter reading of a HANblue |
 
 ## What the library covers
 
-It reads measurements and events, and switches relays. It leaves out what belongs to installation and maintenance: Wi-Fi and Bluetooth setup, firmware updates, resets, protection thresholds, timetables and cloud settings. Use the iON app or the device's own web page for those.
+It reads measurements and events, switches relay groups and sets their modes. It leaves out what belongs to installation and maintenance: grouping the channels, Wi-Fi and Bluetooth setup, firmware updates, resets, protection thresholds, timetables and cloud settings. Use the iON app or the device's own web page for those.
+
+Some methods are there already for what the relay's firmware doesn't offer over the local network yet. They reject with a `NotSupportedError` until it does: `uploadHttpsCertificate()`, `httpsCertificate()` and `resetHttpsCertificate()` (the relay's own HTTPS certificate), `uploadMqttCertificate()` (a client certificate for an MQTT broker of your own), and `discover()`, which will find the devices on the network.
 
 The library follows the devices' current firmware. When the firmware's API changes, a new version of the library will speak it, and code written for this one keeps working.
 
@@ -308,7 +361,7 @@ npm install
 npm test
 ```
 
-`npm test` builds the package, checks its type declarations against [test/typings.ts](https://github.com/ionelectricity/ion-lan/blob/main/js/test/typings.ts), and runs the tests with Node's test runner. The tests start the Python simulator on local ports (`python3`, or the interpreter named in the `PYTHON` environment variable) and make throwaway certificates with the `openssl` command. They also check the shared fixtures in the [fixtures](https://github.com/ionelectricity/ion-lan/tree/main/fixtures) folder at the repository root, which the Python package decodes the same way.
+`npm test` builds the package, checks its type declarations against [test/typings.ts](https://github.com/ionelectricity/ion-lan/blob/main/js/test/typings.ts), and runs the tests with Node's test runner. The tests start the Python simulator on local ports (`python3`, or the interpreter named in the `PYTHON` environment variable) and make throwaway certificates with the `openssl` command, or with Python's `cryptography` package where that command is missing. They also check the shared fixtures in the [fixtures](https://github.com/ionelectricity/ion-lan/tree/main/fixtures) folder at the repository root, which the Python package decodes the same way.
 
 ## Licence
 
