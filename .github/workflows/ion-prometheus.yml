@@ -1,0 +1,54 @@
+# Tests the Prometheus exporter in drivers/ion-prometheus against the simulator and a real Prometheus,
+# and lints it, whenever it, the Python package it uses or the simulator changes.
+name: ion-prometheus
+
+on:
+  push:
+    paths:
+      - "drivers/ion-prometheus/**"
+      - "python/**"
+      - "simulator/**"
+      - ".github/workflows/ion-prometheus.yml"
+  pull_request:
+    paths:
+      - "drivers/ion-prometheus/**"
+      - "python/**"
+      - "simulator/**"
+      - ".github/workflows/ion-prometheus.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROMETHEUS_VERSION: "3.16.0"
+  PROMETHEUS_SHA256: "68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34"
+
+jobs:
+  test:
+    name: Python 3.12
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: drivers/ion-prometheus
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Prometheus, for the end-to-end tests
+        run: |
+          archive="prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/$archive"
+          echo "$PROMETHEUS_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "PROMETHEUS=$RUNNER_TEMP/prometheus-${PROMETHEUS_VERSION}.linux-amd64" >> "$GITHUB_ENV"
+      - run: python -m pip install -e ../../python -e . pytest ruff
+      - run: ruff check .
+      - run: python -m pytest
