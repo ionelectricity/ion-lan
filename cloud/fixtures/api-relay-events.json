@@ -1,0 +1,404 @@
+{
+  "cases": [
+    {
+      "name": "relaychanged-fixture",
+      "description": "cloud-hanbreaker-event-relaychanged.json through API v4",
+      "source": "cloud-hanbreaker-event-relaychanged.json",
+      "id": "HB4-59D9D8",
+      "expected": [
+        {
+          "type": "relay_changed",
+          "device_id": "HB4-59D9D8",
+          "index": 789,
+          "time": "2024-06-21T20:00:00.000Z",
+          "before": [
+            {
+              "group": 1,
+              "on": false,
+              "mode": "manual_override"
+            },
+            {
+              "group": 2,
+              "on": false,
+              "mode": "manual_override"
+            },
+            {
+              "group": 3,
+              "on": false,
+              "mode": "manual_override"
+            },
+            {
+              "group": 4,
+              "on": false,
+              "mode": "manual_override"
+            }
+          ],
+          "after": [
+            {
+              "group": 1,
+              "on": true,
+              "mode": "manual_override"
+            },
+            {
+              "group": 2,
+              "on": true,
+              "mode": "manual_override"
+            },
+            {
+              "group": 3,
+              "on": false,
+              "mode": "manual_override"
+            },
+            {
+              "group": 4,
+              "on": false,
+              "mode": "manual_override"
+            }
+          ],
+          "changes": [
+            {
+              "group": 1,
+              "on": true
+            },
+            {
+              "group": 2,
+              "on": true
+            }
+          ],
+          "raw": {}
+        }
+      ]
+    },
+    {
+      "name": "powerup-fixture",
+      "description": "cloud-hanbreaker-event-powerup.json through API v4",
+      "source": "cloud-hanbreaker-event-powerup.json",
+      "id": "HB4-59D9D8",
+      "expected": [
+        {
+          "type": "device_event",
+          "device_id": "HB4-59D9D8",
+          "index": 790,
+          "time": "2024-06-21T20:00:00.000Z",
+          "kind": "power_up",
+          "raw_type": "POWERUP",
+          "raw": {
+            "state": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "pqi-fixture",
+      "description": "cloud-hanbreaker-event-pqi.json through API v4: two records",
+      "source": "cloud-hanbreaker-event-pqi.json",
+      "id": "HB4-59D9D8",
+      "expected": [
+        {
+          "type": "power_quality_event",
+          "device_id": "HB4-59D9D8",
+          "index": 100,
+          "time": "2024-06-21T20:00:00.000Z",
+          "channel": 1,
+          "kind": "dip",
+          "raw_type": "DIP",
+          "duration": 0.12,
+          "voltage": 85.5,
+          "raw": {
+            "dvss": 12.3
+          }
+        },
+        {
+          "type": "power_quality_event",
+          "device_id": "HB4-59D9D8",
+          "index": 101,
+          "time": "2024-06-21T20:00:00.000Z",
+          "channel": 1,
+          "kind": "dip",
+          "raw_type": "DIP",
+          "duration": 0.08,
+          "voltage": 90.0,
+          "raw": {
+            "dvss": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "pqi-kinds",
+      "description": "Records on two channels: every kind, one unknown, one record without numbers",
+      "item": {
+        "id": "HB4-59D9D8",
+        "timestamp": "2026-11-02T10:00:05+00:00",
+        "channel_3": [
+          {
+            "index": 7,
+            "type": "SWELL",
+            "duration": 40,
+            "value": 266.93,
+            "dvss": 1.5
+          },
+          {
+            "index": 8,
+            "type": "RVC",
+            "duration": 1000,
+            "value": 12,
+            "dvss": -3.25
+          }
+        ],
+        "channel_1": [
+          {
+            "index": 5,
+            "type": "INT",
+            "duration": 2500,
+            "value": 3.1,
+            "dvss": 0
+          },
+          {
+            "index": 6,
+            "type": "FLICKER",
+            "duration": 10,
+            "value": 1,
+            "dvss": 0
+          },
+          {
+            "index": 9,
+            "type": "DIP"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "type": "power_quality_event",
+          "device_id": "HB4-59D9D8",
+          "index": 5,
+          "time": "2026-11-02T10:00:05.000Z",
+          "channel": 1,
+          "kind": "interruption",
+          "raw_type": "INT",
+          "duration": 2.5,
+          "voltage": 3.1,
+          "raw": {
+            "dvss": 0
+          }
+        },
+        {
+          "type": "power_quality_event",
+          "device_id": "HB4-59D9D8",
+          "index": 6,
+          "time": "2026-11-02T10:00:05.000Z",
+          "channel": 1,
+          "kind": "other",
+          "raw_type": "FLICKER",
+          "duration": 0.01,
+          "voltage": 1.0,
+          "raw": {
+            "dvss": 0
+          }
+        },
+        {
+          "type": "power_quality_event",
+          "device_id": "HB4-59D9D8",
+          "index": 9,
+          "time": "2026-11-02T10:00:05.000Z",
+          "channel": 1,
+          "kind": "dip",
+          "raw_type": "DIP",
+          "duration": null,
+          "voltage": null,
+          "raw": {}
+        },
+        {
+          "type": "power_quality_event",
+          "device_id": "HB4-59D9D8",
+          "index": 7,
+          "time": "2026-11-02T10:00:05.000Z",
+          "channel": 3,
+          "kind": "swell",
+          "raw_type": "SWELL",
+          "duration": 0.04,
+          "voltage": 266.93,
+          "raw": {
+            "dvss": 1.5
+          }
+        },
+        {
+          "type": "power_quality_event",
+          "device_id": "HB4-59D9D8",
+          "index": 8,
+          "time": "2026-11-02T10:00:05.000Z",
+          "channel": 3,
+          "kind": "rapid_voltage_change",
+          "raw_type": "RVC",
+          "duration": 1.0,
+          "voltage": 12.0,
+          "raw": {
+            "dvss": -3.25
+          }
+        }
+      ]
+    },
+    {
+      "name": "clock-events",
+      "description": "TIMECHANGED, SYNCHRONIZED and an unknown type; state stays raw",
+      "item": {
+        "id": "HB4-59D9D8",
+        "timestamp": "2026-11-02T10:00:06+00:00",
+        "index": 4000,
+        "type": "TIMECHANGED",
+        "state": 0
+      },
+      "expected": [
+        {
+          "type": "device_event",
+          "device_id": "HB4-59D9D8",
+          "index": 4000,
+          "time": "2026-11-02T10:00:06.000Z",
+          "kind": "clock_changed",
+          "raw_type": "TIMECHANGED",
+          "raw": {
+            "state": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "synchronized",
+      "description": "",
+      "item": {
+        "id": "HB4-59D9D8",
+        "timestamp": "2026-11-02T10:00:07+00:00",
+        "index": 4001,
+        "type": "SYNCHRONIZED",
+        "state": 0
+      },
+      "expected": [
+        {
+          "type": "device_event",
+          "device_id": "HB4-59D9D8",
+          "index": 4001,
+          "time": "2026-11-02T10:00:07.000Z",
+          "kind": "clock_synchronized",
+          "raw_type": "SYNCHRONIZED",
+          "raw": {
+            "state": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "unknown-type",
+      "description": "",
+      "item": {
+        "id": "HB4-59D9D8",
+        "timestamp": "2026-11-02T10:00:08+00:00",
+        "index": 4002,
+        "type": "REBOOT",
+        "state": 2,
+        "extra": "x"
+      },
+      "expected": [
+        {
+          "type": "device_event",
+          "device_id": "HB4-59D9D8",
+          "index": 4002,
+          "time": "2026-11-02T10:00:08.000Z",
+          "kind": "other",
+          "raw_type": "REBOOT",
+          "raw": {
+            "state": 2,
+            "extra": "x"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relaychanged-partial",
+      "description": "Only two groups, one with a mode change only",
+      "item": {
+        "id": "HB4-59D9D8",
+        "timestamp": "2026-11-02T10:00:09+00:00",
+        "index": 4003,
+        "type": "RELAYCHANGED",
+        "group_2": {
+          "old": {
+            "state": true,
+            "mode": "schedule"
+          },
+          "new": {
+            "state": true,
+            "mode": "managed"
+          }
+        },
+        "group_1": {
+          "old": {
+            "state": true,
+            "mode": "manual_override"
+          },
+          "new": {
+            "state": false,
+            "mode": "fault_overvoltage"
+          }
+        }
+      },
+      "expected": [
+        {
+          "type": "relay_changed",
+          "device_id": "HB4-59D9D8",
+          "index": 4003,
+          "time": "2026-11-02T10:00:09.000Z",
+          "before": [
+            {
+              "group": 1,
+              "on": true,
+              "mode": "manual_override"
+            },
+            {
+              "group": 2,
+              "on": true,
+              "mode": "schedule"
+            }
+          ],
+          "after": [
+            {
+              "group": 1,
+              "on": false,
+              "mode": "fault_overvoltage"
+            },
+            {
+              "group": 2,
+              "on": true,
+              "mode": "managed"
+            }
+          ],
+          "changes": [
+            {
+              "group": 1,
+              "on": false
+            }
+          ],
+          "raw": {}
+        }
+      ]
+    },
+    {
+      "name": "unknown-message",
+      "description": "Neither a system event nor power-quality records: kept raw",
+      "item": {
+        "id": "HB4-59D9D8",
+        "timestamp": "2026-11-02T10:00:10+00:00",
+        "error": "something"
+      },
+      "expected": [
+        {
+          "type": "raw_event",
+          "device_id": "HB4-59D9D8",
+          "time": "2026-11-02T10:00:10.000Z",
+          "raw": {
+            "error": "something"
+          }
+        }
+      ]
+    }
+  ]
+}

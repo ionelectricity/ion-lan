@@ -498,7 +498,8 @@ class RelayGroups(_Model):
 
     Attributes:
         device_id: The relay's thing name.
-        groups: The groups that have channels, in order.
+        groups: The groups in the shadow, in order. The relay reports the groups
+            that have channels.
         channel_groups: The group of each channel: channel_groups[0] is channel
             1's group, or None when the shadow doesn't say.
         raw: The shadow's other keys.

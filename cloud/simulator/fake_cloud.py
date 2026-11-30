@@ -177,8 +177,8 @@ def relay_channel(n: int, t: int, i: int) -> Dict[str, Any]:
     """One channel of a relay telemetry message, with HB's 24 keys in HB's order (device-data.md 2.1)."""
     return {
         "time": t * 1000 + 37 * n, "eap": 152000 + 11 * i + n, "eam": 40 * n, "freq": 50.012,
-        "vrms": round(230.12 + n / 100, 2), "irms": 1.25 * n, "pactive": 270 * n - (600 if n == 4 else 0),
-        "papparent": 290 * n, "pfactor": 0.931 if n != 4 else -0.512, "pap": 270 * n, "pam": 0,
+        "vrms": round(230.12 + n / 100, 2), "irms": 1.25 * n, "pactive": 270 * n if n != 4 else -480,
+        "papparent": 290 * n if n != 4 else 940, "pfactor": 0.931 if n != 4 else -0.512, "pap": 270 * n, "pam": 0,
         "phase": 0.002136, "vsgh1": 229.9, "vsgh2n": 2.13, "vthds": 0.025, "isgh1": 1.2 * n,
         "isgh2n": 0.12, "ithds": 0.104, "flag": 0, "relay": 9 if n != 3 else 8, "vh1_real": 229.88,
         "vh1_imag": -1.23, "ih1_real": 1.201, "ih1_imag": -0.215,
@@ -263,6 +263,8 @@ class FakeState:
                 "iot_error": False,  # True: shadow calls answer 502
                 "login_user": "user-1",  # who signs in at /oauth2/authorize
                 "deny_authorize": False,  # True: /oauth2/authorize redirects with error=access_denied
+                "fail_next": [],  # answers given, in order, to the next API requests: {"status", "body", "headers"}
+                "slow": 0,  # seconds the API waits before answering
             }
             self.static_tokens: Dict[str, str] = {"token-user-1": "user-1", "token-user-2": "user-2"}
             self.access_tokens: Dict[str, Dict[str, Any]] = {}
@@ -780,6 +782,14 @@ class FakeServer(ThreadingHTTPServer):
 
     def api(self, method: str, path: str, query: Dict[str, str], headers: Dict[str, str],
             body: bytes) -> Tuple[int, Any, Dict[str, str]]:
+        with self.fake.lock:
+            failures = self.fake.settings["fail_next"]
+            failure = failures.pop(0) if failures else None
+            slow = float(self.fake.settings["slow"] or 0)
+        if slow:
+            time.sleep(slow)
+        if failure is not None:
+            raise HttpError(int(failure["status"]), failure.get("body"), failure.get("headers"))
         routes = [
             (re.compile(r"/([^/]+)/([^/]+)/(telemetry|events)/"), ("GET",), self.rows),
             (re.compile(r"/([^/]+)/([^/]+)/state/([^/]+)"), ("GET", "PATCH"), self.shadow),

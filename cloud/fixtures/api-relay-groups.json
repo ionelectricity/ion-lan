@@ -1,0 +1,435 @@
+{
+  "cases": [
+    {
+      "name": "factory",
+      "description": "Every channel in its own group, manual_override and on",
+      "reported": {
+        "groups": {
+          "channel_1": "group_1",
+          "channel_2": "group_2",
+          "channel_3": "group_3",
+          "channel_4": "group_4"
+        },
+        "group_1": {
+          "relayMode": "manual_override",
+          "relayState": true,
+          "relayConfig": {
+            "ieffMax": 4000,
+            "pappMax": 10000,
+            "vMax": 25300,
+            "vMin": 0,
+            "vpeMax": 65535,
+            "vpeMin": 0,
+            "fmax": 65535,
+            "fmin": 0,
+            "avgPowerMax": 0,
+            "avgTimeWindow": 15,
+            "eCredit": 0,
+            "eCreditEnable": 0,
+            "dsm_tsmax": 0,
+            "dsm_tdmin": 0,
+            "dsm_lockout_n": 0,
+            "dsm_lockout_time": 0
+          }
+        },
+        "group_2": {
+          "relayMode": "manual_override",
+          "relayState": true,
+          "relayConfig": {
+            "ieffMax": 4000,
+            "pappMax": 10000,
+            "vMax": 25300,
+            "vMin": 0,
+            "vpeMax": 65535,
+            "vpeMin": 0,
+            "fmax": 65535,
+            "fmin": 0,
+            "avgPowerMax": 0,
+            "avgTimeWindow": 15,
+            "eCredit": 0,
+            "eCreditEnable": 0,
+            "dsm_tsmax": 0,
+            "dsm_tdmin": 0,
+            "dsm_lockout_n": 0,
+            "dsm_lockout_time": 0
+          }
+        },
+        "group_3": {
+          "relayMode": "manual_override",
+          "relayState": true,
+          "relayConfig": {
+            "ieffMax": 4000,
+            "pappMax": 10000,
+            "vMax": 25300,
+            "vMin": 0,
+            "vpeMax": 65535,
+            "vpeMin": 0,
+            "fmax": 65535,
+            "fmin": 0,
+            "avgPowerMax": 0,
+            "avgTimeWindow": 15,
+            "eCredit": 0,
+            "eCreditEnable": 0,
+            "dsm_tsmax": 0,
+            "dsm_tdmin": 0,
+            "dsm_lockout_n": 0,
+            "dsm_lockout_time": 0
+          }
+        },
+        "group_4": {
+          "relayMode": "manual_override",
+          "relayState": true,
+          "relayConfig": {
+            "ieffMax": 4000,
+            "pappMax": 10000,
+            "vMax": 25300,
+            "vMin": 0,
+            "vpeMax": 65535,
+            "vpeMin": 0,
+            "fmax": 65535,
+            "fmin": 0,
+            "avgPowerMax": 0,
+            "avgTimeWindow": 15,
+            "eCredit": 0,
+            "eCreditEnable": 0,
+            "dsm_tsmax": 0,
+            "dsm_tdmin": 0,
+            "dsm_lockout_n": 0,
+            "dsm_lockout_time": 0
+          }
+        }
+      },
+      "expected": {
+        "device_id": "HB4-59D9D8",
+        "groups": [
+          {
+            "group": 1,
+            "mode": "manual_override",
+            "raw_mode": "manual_override",
+            "cause": null,
+            "on": true,
+            "locked": false,
+            "channels": [
+              1
+            ],
+            "config": {
+              "ieffMax": 4000,
+              "pappMax": 10000,
+              "vMax": 25300,
+              "vMin": 0,
+              "vpeMax": 65535,
+              "vpeMin": 0,
+              "fmax": 65535,
+              "fmin": 0,
+              "avgPowerMax": 0,
+              "avgTimeWindow": 15,
+              "eCredit": 0,
+              "eCreditEnable": 0,
+              "dsm_tsmax": 0,
+              "dsm_tdmin": 0,
+              "dsm_lockout_n": 0,
+              "dsm_lockout_time": 0
+            }
+          },
+          {
+            "group": 2,
+            "mode": "manual_override",
+            "raw_mode": "manual_override",
+            "cause": null,
+            "on": true,
+            "locked": false,
+            "channels": [
+              2
+            ],
+            "config": {
+              "ieffMax": 4000,
+              "pappMax": 10000,
+              "vMax": 25300,
+              "vMin": 0,
+              "vpeMax": 65535,
+              "vpeMin": 0,
+              "fmax": 65535,
+              "fmin": 0,
+              "avgPowerMax": 0,
+              "avgTimeWindow": 15,
+              "eCredit": 0,
+              "eCreditEnable": 0,
+              "dsm_tsmax": 0,
+              "dsm_tdmin": 0,
+              "dsm_lockout_n": 0,
+              "dsm_lockout_time": 0
+            }
+          },
+          {
+            "group": 3,
+            "mode": "manual_override",
+            "raw_mode": "manual_override",
+            "cause": null,
+            "on": true,
+            "locked": false,
+            "channels": [
+              3
+            ],
+            "config": {
+              "ieffMax": 4000,
+              "pappMax": 10000,
+              "vMax": 25300,
+              "vMin": 0,
+              "vpeMax": 65535,
+              "vpeMin": 0,
+              "fmax": 65535,
+              "fmin": 0,
+              "avgPowerMax": 0,
+              "avgTimeWindow": 15,
+              "eCredit": 0,
+              "eCreditEnable": 0,
+              "dsm_tsmax": 0,
+              "dsm_tdmin": 0,
+              "dsm_lockout_n": 0,
+              "dsm_lockout_time": 0
+            }
+          },
+          {
+            "group": 4,
+            "mode": "manual_override",
+            "raw_mode": "manual_override",
+            "cause": null,
+            "on": true,
+            "locked": false,
+            "channels": [
+              4
+            ],
+            "config": {
+              "ieffMax": 4000,
+              "pappMax": 10000,
+              "vMax": 25300,
+              "vMin": 0,
+              "vpeMax": 65535,
+              "vpeMin": 0,
+              "fmax": 65535,
+              "fmin": 0,
+              "avgPowerMax": 0,
+              "avgTimeWindow": 15,
+              "eCredit": 0,
+              "eCreditEnable": 0,
+              "dsm_tsmax": 0,
+              "dsm_tdmin": 0,
+              "dsm_lockout_n": 0,
+              "dsm_lockout_time": 0
+            }
+          }
+        ],
+        "channel_groups": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "raw": {}
+      }
+    },
+    {
+      "name": "mixed",
+      "description": "Channel 4 in group 1, so no group 4; a locked group with a cause; managed with a cause; an extra key",
+      "reported": {
+        "groups": {
+          "channel_1": "group_1",
+          "channel_2": "group_2",
+          "channel_3": "group_3",
+          "channel_4": "group_1"
+        },
+        "group_1": {
+          "relayMode": "schedule",
+          "relayState": true,
+          "relayConfig": {
+            "vMax": 25300
+          }
+        },
+        "group_2": {
+          "relayMode": "fault_overvoltage",
+          "relayState": false
+        },
+        "group_3": {
+          "relayMode": "managed_demandcontrol",
+          "relayState": true
+        },
+        "firmware": "x"
+      },
+      "expected": {
+        "device_id": "HB4-59D9D8",
+        "groups": [
+          {
+            "group": 1,
+            "mode": "schedule",
+            "raw_mode": "schedule",
+            "cause": null,
+            "on": true,
+            "locked": false,
+            "channels": [
+              1,
+              4
+            ],
+            "config": {
+              "vMax": 25300
+            }
+          },
+          {
+            "group": 2,
+            "mode": "fault",
+            "raw_mode": "fault_overvoltage",
+            "cause": "overvoltage",
+            "on": false,
+            "locked": true,
+            "channels": [
+              2
+            ],
+            "config": {}
+          },
+          {
+            "group": 3,
+            "mode": "managed",
+            "raw_mode": "managed_demandcontrol",
+            "cause": "demandcontrol",
+            "on": true,
+            "locked": false,
+            "channels": [
+              3
+            ],
+            "config": {}
+          }
+        ],
+        "channel_groups": [
+          1,
+          2,
+          3,
+          1
+        ],
+        "raw": {
+          "firmware": "x"
+        }
+      }
+    },
+    {
+      "name": "other-modes",
+      "description": "local_control, timetable, unlock, schedule_override; a group missing from groups",
+      "reported": {
+        "groups": {
+          "channel_1": "group_1",
+          "channel_2": "group_2",
+          "channel_3": "group_3",
+          "channel_4": "group_9"
+        },
+        "group_1": {
+          "relayMode": "local_control",
+          "relayState": true
+        },
+        "group_2": {
+          "relayMode": "timetable",
+          "relayState": false
+        },
+        "group_3": {
+          "relayMode": "unlock"
+        },
+        "group_4": {
+          "relayMode": "schedule_override",
+          "relayState": 1
+        }
+      },
+      "expected": {
+        "device_id": "HB4-59D9D8",
+        "groups": [
+          {
+            "group": 1,
+            "mode": "local_control",
+            "raw_mode": "local_control",
+            "cause": null,
+            "on": true,
+            "locked": true,
+            "channels": [
+              1
+            ],
+            "config": {}
+          },
+          {
+            "group": 2,
+            "mode": "timetable",
+            "raw_mode": "timetable",
+            "cause": null,
+            "on": false,
+            "locked": false,
+            "channels": [
+              2
+            ],
+            "config": {}
+          },
+          {
+            "group": 3,
+            "mode": "unlock",
+            "raw_mode": "unlock",
+            "cause": null,
+            "on": null,
+            "locked": false,
+            "channels": [
+              3
+            ],
+            "config": {}
+          },
+          {
+            "group": 4,
+            "mode": "schedule_override",
+            "raw_mode": "schedule_override",
+            "cause": null,
+            "on": null,
+            "locked": false,
+            "channels": [],
+            "config": {}
+          }
+        ],
+        "channel_groups": [
+          1,
+          2,
+          3,
+          null
+        ],
+        "raw": {}
+      }
+    },
+    {
+      "name": "unknown-mode",
+      "description": "A mode this version doesn't know",
+      "reported": {
+        "groups": {
+          "channel_1": "group_1"
+        },
+        "group_1": {
+          "relayMode": "unknown",
+          "relayState": false
+        }
+      },
+      "expected": {
+        "device_id": "HB4-59D9D8",
+        "groups": [
+          {
+            "group": 1,
+            "mode": "other",
+            "raw_mode": "unknown",
+            "cause": null,
+            "on": false,
+            "locked": false,
+            "channels": [
+              1
+            ],
+            "config": {}
+          }
+        ],
+        "channel_groups": [
+          1,
+          null,
+          null,
+          null
+        ],
+        "raw": {}
+      }
+    }
+  ]
+}
