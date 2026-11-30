@@ -19,6 +19,7 @@ import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { inspect } from 'node:util';
 
+import { secureUrl } from './api';
 import type { TokenProvider } from './client';
 import { isObject } from './decode';
 import { CloudConnectionError, OAuthError, SignInRequiredError } from './errors';
@@ -280,10 +281,13 @@ class CallbackServer {
   #waiters: (() => void)[] = [];
   port = 0;
 
-  private constructor(private readonly path: string) {}
+  private constructor(
+    private readonly path: string,
+    private readonly state: string | null,
+  ) {}
 
-  static async start(port: number, callbackPath: string): Promise<CallbackServer> {
-    const server = new CallbackServer(callbackPath);
+  static async start(port: number, callbackPath: string, state: string | null = null): Promise<CallbackServer> {
+    const server = new CallbackServer(callbackPath, state);
     const first = server.#server();
     try {
       await listen(first, port, '127.0.0.1');
@@ -311,24 +315,31 @@ class CallbackServer {
   }
 
   #server(): http.Server {
-    return http.createServer((request, response) => {
+    const server = http.createServer((request, response) => {
       const url = new URL(request.url ?? '/', 'http://localhost');
       const page = (status: number, title: string, text: string): void => {
         response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
         response.end(PAGE(title, text));
       };
-      if (url.pathname !== this.path || this.params !== null) {
+      if (url.pathname !== this.path) {
         page(404, 'Not found', 'This address only takes the iON sign-in.');
+        return;
+      }
+      if (this.params !== null) {
+        page(404, 'Not found', 'This sign-in is over. You can close this window.');
         return;
       }
       const params: Record<string, string> = {};
       for (const [key, value] of url.searchParams) if (!(key in params)) params[key] = value;
-      if ('error' in params) page(400, 'Sign-in failed', `${params.error_description || params.error}. You can close this window.`);
+      this.params = params; // kept even if the page can't be sent
+      for (const wake of this.#waiters.splice(0)) wake();
+      if (this.state !== null && !same(params.state ?? '', this.state)) page(400, 'Sign-in refused', "This answer isn't for the sign-in in progress.");
+      else if ('error' in params) page(400, 'Sign-in failed', `${params.error_description || params.error}. You can close this window.`);
       else if ('code' in params) page(200, 'Signed in to iON', 'You can close this window and go back to the program.');
       else page(400, 'Sign-in failed', 'The answer has no authorization code.');
-      this.params = params;
-      for (const wake of this.#waiters.splice(0)) wake();
     });
+    server.setTimeout(5000, (socket) => socket.destroy()); // an idle connection can't hold the server
+    return server;
   }
 
   /** The redirect's query parameters, or null if none came in time. */
@@ -438,7 +449,7 @@ export class OAuthSession implements TokenProvider {
     this.store = options.store ?? new MemoryTokenStore();
     this.redirectPort = port;
     this.#openBrowser = options.openBrowser ?? false;
-    this.issuer = (options.issuer ?? ISSUER).replace(/\/+$/, '');
+    this.issuer = secureUrl(options.issuer ?? ISSUER, 'issuer');
     this.#overrides = {
       authorization: options.authorizationEndpoint ?? null,
       token: options.tokenEndpoint ?? null,
@@ -500,10 +511,21 @@ export class OAuthSession implements TokenProvider {
     await this.store.save(record);
   }
 
+  /** Drop the tokens, and clear the store unless it holds another app client's record. */
   async #forget(): Promise<void> {
     this.#tokens = null;
     this.#loaded = Promise.resolve();
-    await this.store.clear();
+    const data = await this.store.load();
+    const ours = !isObject(data) || ((data.client_id == null || data.client_id === this.clientId) && (data.issuer == null || data.issuer === this.issuer));
+    if (ours) await this.store.clear();
+  }
+
+  /** Tokens in the store that another session (another program, perhaps the other
+   * package) saved after these ones, or null. */
+  async #storedInstead(tokens: Tokens): Promise<Tokens | null> {
+    const stored = this.#fromRecord(await this.store.load());
+    if (stored === null || (stored.accessToken === tokens.accessToken && stored.refreshToken === tokens.refreshToken)) return null;
+    return stored;
   }
 
   #expiring(tokens: Tokens): boolean {
@@ -574,7 +596,12 @@ export class OAuthSession implements TokenProvider {
     const token = pick('token');
     if (authorization === null) throw new OAuthError('The sign-in service names no authorization endpoint: pass authorizationEndpoint.');
     if (token === null) throw new OAuthError('The sign-in service names no token endpoint: pass tokenEndpoint.');
-    this.#endpoints = { authorization, token, revocation: pick('revocation') };
+    const revocation = pick('revocation');
+    this.#endpoints = {
+      authorization: secureUrl(authorization, 'the authorization endpoint'),
+      token: secureUrl(token, 'the token endpoint'),
+      revocation: revocation === null ? null : secureUrl(revocation, 'the revocation endpoint'),
+    };
     return this.#endpoints;
   }
 
@@ -693,7 +720,7 @@ export class OAuthSession implements TokenProvider {
     const endpoints = await this.endpoints();
     const code = verifier();
     const state = base64url(randomBytes(24));
-    const server = await CallbackServer.start(this.redirectPort, REDIRECT_PATH);
+    const server = await CallbackServer.start(this.redirectPort, REDIRECT_PATH, state);
     let params: Record<string, string> | null;
     const redirectUri = server.redirectUri;
     try {
@@ -724,32 +751,39 @@ export class OAuthSession implements TokenProvider {
 
   #refresh(tokens: Tokens): Promise<Tokens> {
     if (this.#refreshing === null) {
-      this.#refreshing = (async () => {
-        const endpoints = await this.endpoints();
-        const { status, body } = await this.#post(endpoints.token, {
-          grant_type: 'refresh_token',
-          refresh_token: tokens.refreshToken as string,
-        });
-        let fresh: Tokens;
-        try {
-          fresh = this.#tokensFrom(status, body, tokens, 'refresh');
-        } catch (error) {
-          if (error instanceof OAuthError && error.error === 'invalid_grant') {
-            await this.#forget();
-            throw new SignInRequiredError('The refresh token was refused (expired or revoked): sign in again.', {
-              error: error.error,
-              status: error.status,
-              detail: error.detail,
-              cause: error,
-            });
-          }
-          throw error;
-        }
-        await this.#keep(fresh);
-        return fresh;
-      })().finally(() => (this.#refreshing = null));
+      this.#refreshing = this.#renew(tokens, true).finally(() => (this.#refreshing = null));
     }
     return this.#refreshing;
+  }
+
+  async #renew(current: Tokens, retry: boolean): Promise<Tokens> {
+    let tokens = current;
+    const stored = await this.#storedInstead(tokens);
+    if (stored !== null) {
+      // another session renewed meanwhile: use its tokens
+      this.#tokens = stored;
+      if (!this.#expiring(stored)) return stored;
+      tokens = stored;
+    }
+    if (tokens.refreshToken === null) throw new SignInRequiredError('The access token has expired and there is no refresh token: sign in again.');
+    const endpoints = await this.endpoints();
+    const { status, body } = await this.#post(endpoints.token, { grant_type: 'refresh_token', refresh_token: tokens.refreshToken });
+    let fresh: Tokens;
+    try {
+      fresh = this.#tokensFrom(status, body, tokens, 'refresh');
+    } catch (error) {
+      if (!(error instanceof OAuthError) || error.error !== 'invalid_grant') throw error;
+      if (retry && (await this.#storedInstead(tokens)) !== null) return this.#renew(tokens, false); // rotated by another session meanwhile
+      await this.#forget();
+      throw new SignInRequiredError('The refresh token was refused (expired or revoked): sign in again.', {
+        error: error.error,
+        status: error.status,
+        detail: error.detail,
+        cause: error,
+      });
+    }
+    await this.#keep(fresh);
+    return fresh;
   }
 
   /** The current access token, renewed first if it expires within refreshMarginSeconds. */
@@ -769,7 +803,8 @@ export class OAuthSession implements TokenProvider {
   }
 
   /** Sign out: revoke the refresh token (which ends the access tokens it gave) at
-   * the sign-in service, then clear the store. */
+   * the sign-in service, then clear the store. When the sign-in service refuses or
+   * can't be reached, the tokens stay, so revoke() can be tried again. */
   async revoke(): Promise<void> {
     await this.#load();
     const tokens = this.#tokens;

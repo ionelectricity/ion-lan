@@ -157,3 +157,15 @@ test('updateState refuses what the relay never applies', async () => {
   assert.deepEqual(confirmed, { groups: { channel_4: 'group_1' } });
   assert.deepEqual(await patches(), ['{"groups":{"channel_4":"group_1"}}']);
 });
+
+test('waiting rides out a failed read', async () => {
+  const limited = { status: 429, body: { detail: 'Too Many Requests. Please try again later.' } };
+  await fake.control({ settings: { fail_next: [{ pass: true }, { pass: true }, limited, { status: 502, body: {} }] } });
+  const groups = await cloud.setGroup(RELAY, 1, false, { wait: true }); // the first two reads after the command fail
+  assert.equal(groups.groups[0].on, false);
+});
+
+test('waiting times out when every read fails', async () => {
+  await fake.control({ settings: { rate_limit: 2 } }); // the read and the command, then nothing
+  await assert.rejects(cloud.setGroup(RELAY, 1, false, { wait: true, timeoutSeconds: 0.2 }), (e) => e instanceof CommandTimeoutError && /the last read failed/.test(e.message));
+});

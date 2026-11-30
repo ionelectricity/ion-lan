@@ -278,3 +278,55 @@ test('the address is printed when there is no browser function', async () => {
   assert.match(text, /Go to this address to sign in to iON/);
   assert.ok(text.includes(`${fake.url}/oauth2/authorize?`));
 });
+
+test('two sessions share a store with rotation', async () => {
+  // One session's rotation must not make the other clear the shared file.
+  await fake.control({ settings: { rotate_refresh_tokens: true } });
+  const file = path.join(folder, 'tokens.json');
+  const first = sessionFor({ store: new FileTokenStore(file) });
+  const signed = await first.signIn({ timeoutSeconds: 10 });
+  const second = new OAuthSession('test-client', { issuer: fake.issuer, store: new FileTokenStore(file) });
+  assert.equal((await second.tokens()).refreshToken, signed.refreshToken);
+  const rotated = await first.refresh(); // the token second holds in memory is no longer valid
+  second.now = () => Date.now() / 1000 + 3570; // second's access token is about to expire
+  assert.ok(await second.getToken());
+  assert.ok(fs.existsSync(file));
+  assert.equal((await oauthLog('token')).at(-1).form.refresh_token, rotated.refreshToken);
+});
+
+test('an idle connection does not hold up the sign-in', async () => {
+  const net = require('node:net');
+  const sockets = [];
+  const openPage = async (url) => {
+    const port = Number(new URL(new URL(url).searchParams.get('redirect_uri')).port);
+    sockets.push(net.connect(port, '127.0.0.1')); // a browser's speculative connection
+    await browser()(url);
+  };
+  const started = Date.now();
+  await sessionFor({ openBrowser: openPage }).signIn({ timeoutSeconds: 10 });
+  assert.ok(Date.now() - started < 3000);
+  for (const socket of sockets) socket.destroy();
+});
+
+test('the page says when the state is wrong', async () => {
+  const answers = [];
+  const openPage = async (url) => {
+    const location = (await fetch(url, { redirect: 'manual' })).headers.get('location');
+    const answer = await fetch(location.replace('state=', 'state=x'));
+    answers.push([answer.status, await answer.text()]);
+  };
+  await assert.rejects(sessionFor({ openBrowser: openPage }).signIn({ timeoutSeconds: 10 }), /state/);
+  assert.equal(answers[0][0], 400);
+  assert.match(answers[0][1], /Sign-in refused/);
+});
+
+test("revoke leaves another client's record; plain http only for this computer", async () => {
+  const store = new MemoryTokenStore();
+  const record = { client_id: 'other-client', access_token: 'x', refresh_token: 'y' };
+  store.save(record);
+  await new OAuthSession('test-client', { issuer: fake.issuer, store }).revoke();
+  assert.deepEqual(store.load(), record);
+  assert.throws(() => new IonCloud(new StaticToken('x'), { baseUrl: 'http://api.example.com/v4' }), /https/);
+  assert.throws(() => new OAuthSession('x', { issuer: 'http://example.com/pool' }), /https/);
+  new IonCloud(new StaticToken('x'), { baseUrl: 'http://localhost:8000/v4' });
+});

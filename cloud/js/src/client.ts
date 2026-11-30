@@ -310,13 +310,21 @@ export class IonCloud {
 
   async #wait(relay: string, number: number, timeoutSeconds: number, done: (groups: RelayGroups) => boolean, what: string): Promise<RelayGroups> {
     const deadline = performance.now() + timeoutSeconds * 1000;
+    let last: RelayGroups | null = null;
+    let failure: unknown = null;
     for (;;) {
       await sleep(Math.max(0, Math.min(this.pollIntervalMs, deadline - performance.now())));
-      const groups = await this.relayGroups(relay);
-      if (done(groups)) return groups;
+      try {
+        last = await this.relayGroups(relay);
+        failure = null;
+        if (done(last)) return last;
+      } catch (error) {
+        if (!api.isTransient(error)) throw error;
+        failure = error; // the command is out: keep reading until the time is up
+      }
       if (performance.now() >= deadline) {
         throw new CommandTimeoutError(
-          `Group ${number} of ${relay} didn't ${what} within ${timeoutSeconds} s; it reports ${api.describe(groups, number)}. ` +
+          `Group ${number} of ${relay} didn't ${what} within ${timeoutSeconds} s; it reports ${api.describe(last, number, failure)}. ` +
             'The relay may be offline, or it refused the command.',
           { relayId: relay, group: number },
         );

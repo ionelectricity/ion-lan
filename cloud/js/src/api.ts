@@ -7,6 +7,7 @@ import { decodeRawEvent, decodeRelayEvents, decodeMeterReading, decodeRelayReadi
 import {
   ApiError,
   AuthenticationError,
+  CloudConnectionError,
   ConflictError,
   GroupError,
   GroupModeError,
@@ -46,11 +47,31 @@ export const USER_AGENT = `ion-cloud-js/${VERSION}`;
 export type TimeArg = Date | string;
 export type Telemetry = RelayReading | MeterReading;
 
-export function baseUrlOf(url: unknown): string {
-  if (typeof url !== 'string' || !/^https?:\/\//.test(url)) {
-    throw new TypeError(`baseUrl must be an http(s) URL, such as "${DEFAULT_BASE_URL}", not ${JSON.stringify(url)}.`);
+function loopback(host: string): boolean {
+  return host === 'localhost' || host === '[::1]' || host.startsWith('127.') || host.endsWith('.localhost');
+}
+
+/** An https URL, or an http one for this computer only: tokens never go out unencrypted. */
+export function secureUrl(url: unknown, what: string): string {
+  let parsed: URL | null = null;
+  try {
+    parsed = typeof url === 'string' ? new URL(url) : null;
+  } catch {
+    parsed = null;
   }
-  return url.replace(/\/+$/, '');
+  if (parsed === null || !parsed.hostname || !(parsed.protocol === 'https:' || (parsed.protocol === 'http:' && loopback(parsed.hostname)))) {
+    throw new TypeError(`${what} must be an https URL (http only for localhost), not ${JSON.stringify(url)}.`);
+  }
+  return (url as string).replace(/\/+$/, '');
+}
+
+export function baseUrlOf(url: unknown): string {
+  return secureUrl(url, 'baseUrl');
+}
+
+/** Errors a wait for the relay rides out: the next read may well succeed. */
+export function isTransient(error: unknown): boolean {
+  return error instanceof RateLimitError || error instanceof ServerError || error instanceof CloudConnectionError;
 }
 
 export function seconds(value: unknown, name: string): number {
@@ -326,7 +347,13 @@ export function modeSet(groups: RelayGroups, number: number, mode: CommandMode):
   return group !== undefined && group.mode === mode;
 }
 
-export function describe(groups: RelayGroups, number: number): string {
+/** What the relay last reported about a group, for CommandTimeoutError. */
+export function describe(groups: RelayGroups | null, number: number, failure: unknown = null): string {
+  const said = failure === null ? '' : ` (the last read failed: ${(failure as Error).message})`;
+  return groups === null ? `nothing readable${said}` : describeGroup(groups, number) + said;
+}
+
+function describeGroup(groups: RelayGroups, number: number): string {
   const group = groups.groups.find((g) => g.group === number);
   if (!group) return 'no such group';
   const state = group.on === true ? 'on' : group.on === false ? 'off' : 'state unknown';
