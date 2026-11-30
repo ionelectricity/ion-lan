@@ -605,7 +605,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (device, channel) (ion_relay_channel_active_power_watts{device=~\"$relay\"})",
+          "expr": "max by (device, channel) (ion_relay_channel_active_power_watts{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "{{device}} channel {{channel}}",
           "refId": "A",
           "range": true,
@@ -669,7 +669,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (device, channel) (increase(ion_relay_channel_energy_imported_joules_total{device=~\"$relay\"}[$__interval])) / 3.6e6",
+          "expr": "sum by (device, channel) (increase(ion_relay_channel_energy_imported_joules_total{device=~\"$relay\", group=~\"$group\"}[$__interval])) / 3.6e6",
           "legendFormat": "{{device}} channel {{channel}} imported",
           "refId": "A",
           "range": true,
@@ -681,7 +681,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "-sum by (device, channel) (increase(ion_relay_channel_energy_exported_joules_total{device=~\"$relay\"}[$__interval])) / 3.6e6",
+          "expr": "-sum by (device, channel) (increase(ion_relay_channel_energy_exported_joules_total{device=~\"$relay\", group=~\"$group\"}[$__interval])) / 3.6e6",
           "legendFormat": "{{device}} channel {{channel}} exported",
           "refId": "B",
           "range": true,
@@ -694,8 +694,8 @@
     {
       "type": "stat",
       "id": 12,
-      "title": "Energy in the time range",
-      "description": "ion_relay_energy_*_joules_total: what each relay's channels imported and exported over the dashboard's time range.",
+      "title": "Energy per relay in the time range",
+      "description": "ion_relay_energy_*_joules_total: what each relay's channels imported and exported over the dashboard's time range, whatever groups are chosen.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -837,7 +837,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (device, channel) (ion_relay_channel_voltage_volts{device=~\"$relay\"})",
+          "expr": "max by (device, channel) (ion_relay_channel_voltage_volts{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "{{device}} channel {{channel}}",
           "refId": "A",
           "range": true,
@@ -901,7 +901,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (device, channel) (ion_relay_channel_current_amperes{device=~\"$relay\"})",
+          "expr": "max by (device, channel) (ion_relay_channel_current_amperes{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "{{device}} channel {{channel}}",
           "refId": "A",
           "range": true,
@@ -966,7 +966,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "avg by (device) (ion_relay_channel_frequency_hertz{device=~\"$relay\"})",
+          "expr": "avg by (device) (ion_relay_channel_frequency_hertz{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "{{device}}",
           "refId": "A",
           "range": true,
@@ -1033,7 +1033,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (device, channel) (ion_relay_channel_power_factor_ratio{device=~\"$relay\"})",
+          "expr": "max by (device, channel) (ion_relay_channel_power_factor_ratio{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "{{device}} channel {{channel}}",
           "refId": "A",
           "range": true,
@@ -1097,7 +1097,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (device, channel) (ion_relay_channel_voltage_thd_ratio{device=~\"$relay\"})",
+          "expr": "max by (device, channel) (ion_relay_channel_voltage_thd_ratio{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "{{device}} channel {{channel}} voltage",
           "refId": "A",
           "range": true,
@@ -1109,7 +1109,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (device, channel) (ion_relay_channel_current_thd_ratio{device=~\"$relay\"})",
+          "expr": "max by (device, channel) (ion_relay_channel_current_thd_ratio{device=~\"$relay\", group=~\"$group\"})",
           "legendFormat": "{{device}} channel {{channel}} current",
           "refId": "B",
           "range": true,
