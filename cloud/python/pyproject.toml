@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ion-cloud"
+dynamic = ["version"]
+description = "Client for the iON cloud API (API v4): telemetry, events and relay control of iON devices"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Semitrónica" }]
+keywords = ["ion", "smart relay", "energy", "energy meter", "smart meter", "iot", "cloud", "oauth", "asyncio"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: AsyncIO",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Home Automation",
+  "Topic :: Scientific/Engineering",
+  "Topic :: System :: Hardware",
+  "Typing :: Typed",
+  # Not on PyPI yet, by decision: remove this line when it's time to publish.
+  "Private :: Do Not Upload",
+]
+dependencies = ["httpx>=0.24,<1"]
+
+[project.urls]
+Source = "https://github.com/ion-intelligent-electricity/ion-lan/tree/main/cloud"
+Issues = "https://github.com/ion-intelligent-electricity/ion-lan/issues"
+
+[dependency-groups]
+dev = ["pytest>=7", "anyio>=3.7"]
+
+[tool.hatch.version]
+path = "src/ion_cloud/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ion_cloud"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/ion_cloud", "tests", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
