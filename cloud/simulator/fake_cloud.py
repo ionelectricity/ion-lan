@@ -178,7 +178,7 @@ def relay_channel(n: int, t: int, i: int) -> Dict[str, Any]:
     return {
         "time": t * 1000 + 37 * n, "eap": 152000 + 11 * i + n, "eam": 40 * n, "freq": 50.012,
         "vrms": round(230.12 + n / 100, 2), "irms": 1.25 * n, "pactive": 270 * n if n != 4 else -480,
-        "papparent": 290 * n if n != 4 else 940, "pfactor": 0.931 if n != 4 else -0.512, "pap": 270 * n, "pam": 0,
+        "papparent": 290 * n if n != 4 else 940, "pfactor": 0.931 if n != 4 else -0.512, "pap": 270 * n if n != 4 else 0, "pam": 480 if n == 4 else 0,
         "phase": 0.002136, "vsgh1": 229.9, "vsgh2n": 2.13, "vthds": 0.025, "isgh1": 1.2 * n,
         "isgh2n": 0.12, "ithds": 0.104, "flag": 0, "relay": 9 if n != 3 else 8, "vh1_real": 229.88,
         "vh1_imag": -1.23, "ih1_real": 1.201, "ih1_imag": -0.215,

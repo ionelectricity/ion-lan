@@ -44,7 +44,8 @@ from .models import (
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _MS_ABOVE = 20000000000  # API v4's rule: a time above this many seconds (the year 2603) is in milliseconds
 _ISO = re.compile(
-    r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:[.,](\d+))?(?:([Zz])|([+-])(\d{2}):?(\d{2}))?"
+    r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:[.,](\d+))?(?:([Zz])|([+-])(\d{2}):?(\d{2}))?",
+    re.ASCII,
 )
 _CHANNEL = re.compile(r"channel_([1-9][0-9]*)")
 _GROUP = re.compile(r"group_([1-4])")
@@ -90,7 +91,9 @@ _TIME_KEYS = ("timestamp", "time")
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return isinstance(value, int) or math.isfinite(value)
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -106,11 +109,11 @@ def parse_time(value: Any) -> Optional[datetime]:
     above 2e10), to the millisecond, or None when it isn't one. Digits beyond the
     millisecond are cut off, as JavaScript's Date keeps them."""
     if _is_number(value):
-        # Rounded half up, as the JavaScript package does.
-        ms = math.floor((value if value > _MS_ABOVE else value * 1000) + 0.5)
         try:
+            # Rounded half up, as the JavaScript package does.
+            ms = math.floor((value if value > _MS_ABOVE else value * 1000) + 0.5)
             return EPOCH + timedelta(milliseconds=ms)
-        except OverflowError:
+        except (OverflowError, ValueError):
             return None
     if not isinstance(value, str):
         return None
@@ -125,9 +128,9 @@ def parse_time(value: Any) -> Optional[datetime]:
         offset = (int(match.group(10)) * 60 + int(match.group(11))) * (1 if match.group(9) == "+" else -1)
     try:
         moment = datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
-    except ValueError:
+        return moment + timedelta(milliseconds=ms, minutes=-offset)
+    except (ValueError, OverflowError):
         return None
-    return moment + timedelta(milliseconds=ms, minutes=-offset)
 
 
 def has_zone(text: str) -> bool:

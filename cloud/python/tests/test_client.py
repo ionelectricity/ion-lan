@@ -98,7 +98,7 @@ def test_relay_reading_values(cloud: IonCloud) -> None:
     )
     assert channel.energy_imported == 152004.0 and channel.mode == "external" and channel.relay_on is True
     assert reading.channel(3).relay_on is False
-    assert channel.raw["pap"] == 1080 and "vrms" not in channel.raw
+    assert channel.raw["pam"] == 480 and "vrms" not in channel.raw
     with pytest.raises(LookupError):
         reading.channel(5)
 
