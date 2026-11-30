@@ -10,6 +10,10 @@
     {"name": "method not allowed", "status": 405, "body": "Request method for this URI is not handled by server", "error": "DeviceError"},
     {"name": "redirect: another kind of device", "status": 302, "body": "", "error": "DeviceError"},
     {"name": "answer that is not JSON", "status": 200, "body": "{\"m_data\":[", "error": "DeviceError"},
-    {"name": "valid answer", "status": 200, "body": "{\"relayMode\":[0,1,0,0]}", "error": null}
+    {"name": "command accepted, still to be carried out", "status": 202, "body": "{\"desired\":{\"group_1\":true},\"reported\":{\"group_1\":false}}", "error": null},
+    {"name": "relay still starting", "status": 503, "body": "{\"error\":\"relay subsystem not ready\"}", "error": "DeviceNotReadyError"},
+    {"name": "mode change refused in the group's present state", "status": 409, "body": "{\"error\":\"group_1 is locked (fault/local_control); only 'manual_override' is accepted\"}", "error": "DeviceError"},
+    {"name": "command the relay can't apply", "status": 400, "body": "{\"error\":\"group_3 has no channels\"}", "error": "DeviceError"},
+    {"name": "valid answer", "status": 200, "body": "{\"channel_1\":\"group_1\"}", "error": null}
   ]
 }

@@ -19,6 +19,12 @@
       "expected": {"type": "relay_changed", "log": "system", "index": 3, "time": "2026-10-30T18:05:25.000Z", "before": [true, true, true, false], "after": [true, false, true, false], "changes": [{"channel": 2, "on": false}]}
     },
     {
+      "name": "relay bytes that carry the mode and a cause: bit 0 is the relay",
+      "log": "EVENTS",
+      "record": {"logevents": {"index": 5, "utc": 1793383528000, "type": "RELAYCHANGED", "state": 0, "newvalue": "21217E0900000000", "oldvalue": "2121090900000000"}},
+      "expected": {"type": "relay_changed", "log": "system", "index": 5, "time": "2026-10-30T18:05:28.000Z", "before": [true, true, true, true], "after": [true, true, false, true], "changes": [{"channel": 3, "on": false}]}
+    },
+    {
       "name": "a relay change whose values can't be read",
       "log": "EVENTS",
       "record": {"logevents": {"index": 4, "utc": 1793383525000, "type": "RELAYCHANGED", "state": 0, "newvalue": "", "oldvalue": "09"}},
