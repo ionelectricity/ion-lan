@@ -39,21 +39,38 @@ async function device(t, options) {
 const address = (sim) => `127.0.0.1:${sim.port}`;
 
 test('read-relay', async (t) => {
-  const sim = await device(t, { variant: 'three_phase' });
+  const sim = await device(t, { groups: [1, 1, 1, 2] });
+  await sim.control({ fault: { 2: 'overvoltage' } });
   const { code, stdout, stderr } = await run('read-relay', [address(sim)]);
   assert.equal(code, 0, stderr);
-  assert.ok(stdout.includes('Relay SIM00001 (three_phase, firmware 1.4.2)'), stdout);
-  assert.equal(stdout.split(' on ').length - 1, 4, stdout);
-  assert.ok(stdout.includes('Neutral current'), stdout);
+  assert.ok(stdout.includes('Relay SIM00001 (firmware 2.3.0, measuring chip 1.4.2)'), stdout);
+  assert.ok(stdout.includes('Group 1: channels 1, 2, 3, on, schedule'), stdout);
+  assert.ok(stdout.includes('Group 2: channel 4, off, fault (overvoltage) [locked]'), stdout);
+  assert.equal(stdout.split(' on ').length - 1, 3, stdout);
 });
 
-test('switch-channel', async (t) => {
-  // A real relay's pauses: 3 s after the mode change, then readings every second until it moves.
-  const sim = await device(t, { applyDelay: 0.05, refresh: 0.05 });
-  const { code, stdout, stderr } = await run('switch-channel', [address(sim), '3', 'on', '--back-to-timetable']);
+test('switch-group', async (t) => {
+  // A real relay's pauses: 3 s after the mode change, then checks every second until it moves.
+  const sim = await device(t, { groups: [1, 2, 2, 3], applyDelay: 0.05, refresh: 0.05 });
+  const { code, stdout, stderr } = await run('switch-group', [address(sim), '2', 'off', '--back-to-schedule']);
   assert.equal(code, 0, stderr);
-  assert.deepEqual(stdout.trim().split('\n'), ['Channel 3 is on.', 'Channel 3 follows its timetable again.']);
-  assert.deepEqual((await sim.state()).modes, [0, 0, 0, 0]);
+  assert.deepEqual(stdout.trim().split('\n'), [
+    'Group 2 (channels 2, 3) is in schedule.',
+    'Group 2 is off.',
+    'Group 2 follows its schedule again.',
+  ]);
+  assert.deepEqual((await sim.state()).modes, { group_1: 'schedule', group_2: 'schedule', group_3: 'schedule' });
+});
+
+test('switch-group leaves a locked group alone', async (t) => {
+  const sim = await device(t, { applyDelay: 0.05, refresh: 0.05 });
+  await sim.control({ local_control: { 1: false } });
+  const locked = await run('switch-group', [address(sim), '1', 'on']);
+  assert.equal(locked.code, 1, locked.stderr);
+  assert.ok(locked.stdout.includes('It is locked.'), locked.stdout);
+  const released = await run('switch-group', [address(sim), '1', 'on', '--release']);
+  assert.equal(released.code, 0, released.stderr);
+  assert.equal(released.stdout.trim().split('\n').at(-1), 'Group 1 is on.');
 });
 
 test('log-events resumes where it stopped', async (t) => {

@@ -6,7 +6,7 @@ const { performance } = require('node:perf_hooks');
 const { test } = require('node:test');
 
 const { DeviceConnectionError, RelayMode, SmartRelay } = require('../dist/index.js');
-const { LOG_SIZE } = require('../dist/v1.js');
+const { LOG_SIZE } = require('../dist/wire.js');
 const { loggerOf } = require('../dist/polling.js');
 const { sleep, take, until, within } = require('./async');
 const { HOST, simulate } = require('./sim');
@@ -58,7 +58,7 @@ test('watch() repeats stale readings', async (t) => {
 test('watch() rides out an outage', async (t) => {
   const sim = await device(t);
   const { relay, messages } = connect(t, sim);
-  await relay.variant(); // asked once, before the outage
+  await relay.read(); // the group map is read once, before the outage
   await sim.control({ drop: 2 }); // the next reading fails, and so does its retry
   const stream = relay.watch({ intervalSeconds: TICK });
   assert.equal((await take(stream, 1)).length, 1);
@@ -70,7 +70,7 @@ test('watch() rides out an outage', async (t) => {
 test('streams without retry reject', async (t) => {
   const sim = await device(t);
   const { relay } = connect(t, sim);
-  await relay.variant();
+  await relay.read();
   for (const stream of [relay.watch({ intervalSeconds: TICK, retry: false }), relay.events({ intervalSeconds: TICK, retry: false })]) {
     await sim.control({ drop: 2 });
     await assert.rejects(stream.next(), DeviceConnectionError);
@@ -109,7 +109,7 @@ test('events() from now on', async (t) => {
 test('events() from both logs, in order, and resumable', async (t) => {
   const sim = await device(t);
   const { relay } = connect(t, sim);
-  await relay.setMode(RelayMode.MANUAL, 3);
+  await relay.setMode(RelayMode.MANUAL_OVERRIDE, 3);
   await sim.control({ pq_event: { channel: 1, type: 'INTERRUPT', duration: 1500, value: 0 } });
   await sleep(20);
   await relay.turnOn(3);

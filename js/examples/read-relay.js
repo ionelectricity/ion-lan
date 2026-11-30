@@ -1,5 +1,5 @@
 'use strict';
-// Print an iON Smart Relay's details and a table of its four channels.
+// Print an iON Smart Relay's details, its relay groups and a table of its four channels.
 //
 //   node read-relay.js 192.168.1.50
 //   node read-relay.js 192.168.1.50 --passcode 01234567
@@ -30,19 +30,25 @@ async function main(argv) {
   try {
     const info = await relay.info();
     const reading = await relay.read();
-    console.log(`Relay ${info.serialNumber} (${info.variant}, firmware ${info.firmwareVersion}) at ${relay.url}`);
+    const details = `firmware ${info.firmwareVersion || '?'}, measuring chip ${info.controllerVersion || '?'}`;
+    console.log(`Relay ${info.serialNumber} (${details}) at ${relay.url}`);
     console.log(`Measured at ${utc(reading.time)} UTC${reading.stale ? ' (stale)' : ''}\n`);
-    console.log('Channel  Relay  Mode        Voltage   Current     Power    Imported');
+    for (const g of reading.groups) {
+      const mode = g.mode + (g.modeCause ? ` (${g.modeCause})` : '');
+      const notes = [...(g.locked ? ['locked'] : []), ...(g.modePending ? [`to ${g.modePending}`] : [])];
+      const extra = notes.length > 0 ? ` [${notes.join(', ')}]` : '';
+      const channels = `channel${g.channels.length > 1 ? 's' : ''} ${g.channels.join(', ')}`;
+      console.log(`Group ${g.group}: ${channels}, ${g.on ? 'on' : 'off'}, ${mode}${extra}`);
+    }
+    console.log('\nChannel  Group  Relay  Voltage   Current     Power    Imported');
     for (const c of reading.channels) {
       const state = (c.relayOn ? 'on' : 'off').padEnd(5);
-      const mode = (c.mode ?? '?').padEnd(9);
       console.log(
-        `${String(c.channel).padStart(7)}  ${state}  ${mode} ${fixed(c.voltage, 1, 7)} V ${fixed(c.current, 2, 7)} A ` +
-          `${fixed(c.activePower, 0, 7)} W ${fixed(c.energyImported / 1000, 1, 8)} kWh`,
+        `${String(c.channel).padStart(7)}  ${String(c.group).padStart(5)}  ${state} ${fixed(c.voltage, 1, 7)} V ` +
+          `${fixed(c.current, 2, 7)} A ${fixed(c.activePower, 0, 7)} W ${fixed(c.energyImported / 1000, 1, 8)} kWh`,
       );
     }
     console.log(`\nTotal: ${reading.activePower.toFixed(0)} W`);
-    if (reading.neutralCurrent !== null) console.log(`Neutral current: ${reading.neutralCurrent.toFixed(2)} A`);
     return 0;
   } catch (error) {
     if (!(error instanceof IonLanError)) throw error;

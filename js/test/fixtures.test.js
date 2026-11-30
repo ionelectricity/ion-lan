@@ -6,7 +6,17 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const decode = require('../dist/decode.js');
-const { IonLanError, TimetableModeError, RelayMode } = require('../dist/index.js');
+const {
+  CommandTimeoutError,
+  DeviceBusyError,
+  DeviceNotReadyError,
+  GroupError,
+  IonLanError,
+  NotSupportedError,
+  RelayLockedError,
+  RelayMode,
+  RelayModeError,
+} = require('../dist/index.js');
 const { assertSame, canonical, fixtureCases } = require('./helpers.js');
 
 for (const c of fixtureCases('relay-info.json')) {
@@ -17,7 +27,18 @@ for (const c of fixtureCases('relay-info.json')) {
 
 for (const c of fixtureCases('relay-readings.json')) {
   test(`relay reading: ${c.name}`, () => {
-    assertSame(canonical(decode.relayReading(c.page, c.variant)), c.expected);
+    const read = () => decode.relayReading(c.page, decode.groupMap(c.groups), c.relays, c.modes);
+    if (c.expected_error) {
+      assert.throws(read, (error) => error.name === c.expected_error);
+      return;
+    }
+    const reading = read();
+    assertSame(canonical(reading), c.expected);
+    const groups = decode.relayGroups(decode.groupMap(c.groups), c.relays, c.modes);
+    assert.deepEqual(canonical(groups), canonical(reading.groups));
+    assert.equal(reading.channel(1), reading.channels[0]);
+    assert.equal(reading.group(reading.groups[0].group), reading.groups[0]);
+    assert.deepEqual(Object.keys(reading), ['time', 'stale', 'channels', 'groups', 'activePower', 'energyImported', 'energyExported']);
   });
 }
 
@@ -66,12 +87,42 @@ for (const c of fixtureCases('hanblue-info.json')) {
   });
 }
 
-test('errors read like the Python package', () => {
-  assert.match(new TimetableModeError([2]).message, /^Channel 2 follows the timetable/);
-  assert.match(new TimetableModeError([1, 3]).message, /^Channels 1, 3 follow the timetable/);
-  assert.deepEqual(new TimetableModeError([1, 3]).channels, [1, 3]);
-  assert.equal(new TimetableModeError([1]).name, 'TimetableModeError');
-  assert.equal(RelayMode.MANUAL, 'manual');
+test('errors and modes as in the Python package', () => {
+  const locked = new RelayLockedError('held', [2, 3]);
+  assert.ok(locked instanceof RelayModeError && locked instanceof IonLanError);
+  assert.deepEqual([locked.name, locked.message, locked.groups], ['RelayLockedError', 'held', [2, 3]]);
+  assert.deepEqual(new CommandTimeoutError('late', [4]).groups, [4]);
+  assert.ok(new DeviceNotReadyError('starting') instanceof DeviceBusyError);
+  assert.ok(new NotSupportedError('not yet') instanceof IonLanError);
+  assert.equal(new GroupError('no').name, 'GroupError');
+  assert.equal(RelayMode.MANUAL_OVERRIDE, 'manual_override');
+  assert.deepEqual(RelayMode.COMMANDABLE, ['schedule', 'manual_override', 'managed']);
+  assert.ok(Object.isFrozen(RelayMode) && Object.isFrozen(RelayMode.COMMANDABLE));
+  assert.deepEqual(decode.parseMode('managed_energycredit'), ['managed', 'energycredit']);
+  assert.deepEqual(decode.parseMode('fault'), ['fault', null]);
+  assert.deepEqual(decode.parseMode('fault_'), ['unknown', null]);
+  assert.deepEqual(decode.parseMode('unlock'), ['unknown', null]); // the firmware's old name
+});
+
+test('a reading looks groups and channels up', () => {
+  const c = fixtureCases('relay-readings.json')[1]; // channels 1 to 3 in group 1, channel 4 in group 2
+  const reading = decode.relayReading(c.page, decode.groupMap(c.groups), c.relays, c.modes);
+  assert.deepEqual(reading.group(1).channels, [1, 2, 3]);
+  assert.throws(() => reading.group(3), (error) => error instanceof GroupError && /Group 3 has no channels/.test(error.message));
+  for (const bad of [0, 5, true, '1']) {
+    assert.throws(() => reading.group(bad), GroupError);
+    assert.throws(() => reading.channel(bad), (error) => error.name === 'ChannelError');
+  }
+  assert.equal(JSON.parse(JSON.stringify(reading)).groups[1].locked, true);
+});
+
+test('regroups are noticed', () => {
+  const relays = { desired: { group_1: null, group_2: null }, reported: { group_1: true, group_2: false } };
+  const schedule = { reported: 'schedule', desired: null };
+  const modes = { group_1: schedule, group_2: schedule };
+  assert.equal(decode.answersAgree([1, 1, 2, 2], relays, modes), true);
+  assert.equal(decode.answersAgree([1, 2, 3, 4], relays, modes), false);
+  assert.equal(decode.answersAgree([1, 1, 2, 2], relays, { group_1: schedule }), false);
 });
 
 test('times out of range are device errors', () => {

@@ -1,6 +1,6 @@
 {
   "name": "@ionelectricity/lan",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Local-network client for the iON Smart Relay and the HANblue meter reader",
   "license": "MIT",
