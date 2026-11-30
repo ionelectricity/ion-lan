@@ -38,7 +38,7 @@ The Grafana run was by hand: the simulators (a fault, demand management and a re
 
 ## Status
 
-- 2026-11-30, on ion-lan 0.2.0 (`ae3e533`). Commits: 87ee2c6 (package files, licence, configuration), 1f531bb (pollers, metrics, HTTP server, tests against the simulator), f3d8929 (dashboard and its tests), f2dca08 (README, systemd unit), 538a2d1 (CI), b81862b (dashboard fixes from Grafana), 9ddcd58 (the group variable narrows the channel panels). 63 tests pass on Python 3.12.13 and 3.10.20 in about 40 s (60, and 3 skipped, without `PROMETHEUS`); CI run 46451828427 on 538a2d1: 63 passed. ruff is clean, and the banned-word scan finds nothing in the files or the commit messages.
+- 2026-11-30, on ion-lan 0.2.0 (`ae3e533`). Commits: 87ee2c6 (package files, licence, configuration), 1f531bb (pollers, metrics, HTTP server, tests against the simulator), f3d8929 (dashboard and its tests), f2dca08 (README, systemd unit), 538a2d1 (CI), b81862b (dashboard fixes from Grafana), 9ddcd58 (the group variable narrows the channel panels), 47f6eee (these notes, and a test that Prometheus gets the units). 63 tests pass on Python 3.12.13 and 3.10.20 in about 40 s (60, and 3 skipped, without `PROMETHEUS`); CI on 47f6eee (runs 46458632906 for the push, 46458652121 for the pull request): 63 passed. The folder on its own, as after the split, with the wheel installed and `ION_LAN_SIMULATOR` set: 60 passed, 3 skipped. ruff is clean, and the banned-word scan finds nothing in the files or the commit messages.
 
 **Tested**, against the simulator:
 
