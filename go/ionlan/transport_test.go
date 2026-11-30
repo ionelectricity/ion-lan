@@ -11,7 +11,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -236,11 +238,95 @@ func TestTimeout(t *testing.T) {
 	tr := newTestTransport(t, sim.Address(), Options{Scheme: "http", Timeout: 200 * time.Millisecond})
 	_, err := tr.request(testContext(t), reqDeviceInfo)
 	wantError(t, err, ErrDeviceConnection, "didn't answer within 0.2 s")
+	// A slow device isn't the caller's deadline.
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &netErr) || !netErr.Timeout() {
+		t.Errorf("a slow device: %v", err)
+	}
 	// The context's deadline, when it comes first, is the context's own error.
 	ctx, cancel := context.WithTimeout(testContext(t), 100*time.Millisecond)
 	defer cancel()
 	if _, err := tr.request(ctx, reqDeviceInfo); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrDeviceConnection) {
 		t.Errorf("%v", err)
+	}
+}
+
+// The request's own timeout, while connecting or waiting for the answer, comes
+// from the device, so neither kind matches context.DeadlineExceeded, which the
+// network error under them does.
+func TestDeviceTimeoutsAreNotTheContextsDeadline(t *testing.T) {
+	tr := newTestTransport(t, "10.0.0.2", Options{Scheme: "http", Timeout: 500 * time.Millisecond})
+	cause := &url.Error{Op: "Get", URL: "http://10.0.0.2:80/api/deviceInfo", Err: context.DeadlineExceeded}
+	for _, kind := range []string{"timeout", "connect_timeout"} {
+		err := tr.failureError(&failure{cause: cause, scheme: "http", port: 80, kind: kind, connecting: kind == "connect_timeout"})
+		var netErr net.Error
+		if !errors.Is(err, ErrDeviceConnection) || errors.Is(err, context.DeadlineExceeded) ||
+			!errors.As(err, &netErr) || !netErr.Timeout() {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+}
+
+// alertingServer answers every TLS ClientHello with one fatal alert, as a
+// device's TLS stack does when it refuses the client certificate or wants one.
+func alertingServer(t *testing.T, code byte) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				hello := make([]byte, 4096)
+				if _, err := c.Read(hello); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte{21, 3, 3, 0, 2, 2, code}) // an alert record: level fatal, then the alert
+				_, _ = c.Read(hello)                            // until the client hangs up
+			}()
+		}
+	}()
+	return l.Addr().String()
+}
+
+// Alerts as Go's crypto/tls words them, from real alert records. TestClassify
+// writes the words by hand, so it can't tell when they aren't Go's.
+func TestTLSAlerts(t *testing.T) {
+	certs := simtest.MakeCerts(t)
+	certificate := clientCert(t, certs.ClientPEM, certs.ClientKeyPEM)
+	for _, c := range []struct {
+		alert    byte
+		withCert bool
+		kind     error
+		says     string
+	}{
+		{41, false, ErrAuthentication, "requires a client certificate"},  // no_certificate
+		{116, false, ErrAuthentication, "requires a client certificate"}, // certificate_required
+		{42, true, ErrAuthentication, "refused the client certificate"},  // bad_certificate
+		{46, true, ErrAuthentication, "refused the client certificate"},  // certificate_unknown
+		{48, true, ErrAuthentication, "refused the client certificate"},  // unknown_ca
+		{49, true, ErrAuthentication, "refused the client certificate"},  // access_denied
+		{40, false, ErrAuthentication, "probably requires a client certificate"},
+		{40, true, ErrTLS, "handshake failure"},
+		{80, true, ErrTLS, "internal error"},
+	} {
+		o := Options{Scheme: "https", InsecureSkipVerify: true}
+		if c.withCert {
+			o.ClientCertificate = certificate
+		}
+		tr := newTestTransport(t, alertingServer(t, c.alert), o)
+		_, err := tr.request(testContext(t), reqDeviceInfo)
+		if err == nil || !errors.Is(err, c.kind) || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("alert %d: %v; expected %v saying %q", c.alert, err, c.kind, c.says)
+		}
 	}
 }
 

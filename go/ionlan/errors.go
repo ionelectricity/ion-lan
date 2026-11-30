@@ -76,9 +76,10 @@ var (
 	errRelayMode       = &kind{name: "RelayModeError"}
 )
 
-// Error is the error type of every error this package returns. Its kind is one
-// of the Err values: test it with errors.Is(err, ionlan.ErrGroup), and get at
-// the Error itself with errors.As.
+// Error is the error type of every error this package returns, except the
+// context's own error when the context of a call ends. Its kind is one of the
+// Err values: test it with errors.Is(err, ionlan.ErrGroup), and get at the
+// Error itself with errors.As.
 //
 // The wording of the message isn't part of the interface: tell errors apart by
 // their kind and by Groups.
@@ -103,7 +104,9 @@ func (e *Error) Error() string { return "ionlan: " + e.msg }
 func (e *Error) Kind() error { return e.kind }
 
 // Unwrap returns the error that caused this one, if any: a network error, or the
-// context's error when a command's wait ended with its deadline.
+// context's error when a command's wait ended with its deadline. For a device
+// that didn't answer within Options.Timeout, it is a net.Error whose Timeout
+// method reports true, and which doesn't match context.DeadlineExceeded.
 func (e *Error) Unwrap() error { return e.cause }
 
 // Is reports whether the error is of kind target or of a kind that contains it.

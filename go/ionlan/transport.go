@@ -472,13 +472,15 @@ func (t *transport) attempt(ctx context.Context, scheme string, port int, method
 }
 
 // TLS alerts a device sends when it refuses the client certificate, and when it
-// wants one and got none.
+// wants one and got none, in the words of Go's crypto/tls: certificate_unknown
+// (46) is "unknown certificate", and no_certificate (41), which Go has no words
+// for, is "alert(41)".
 var (
 	certRefusedAlerts = []string{
-		"unknown certificate authority", "access denied", "bad certificate", "certificate unknown",
+		"unknown certificate authority", "access denied", "bad certificate", "unknown certificate",
 		"expired certificate", "revoked certificate", "unsupported certificate",
 	}
-	certRequiredAlerts = []string{"certificate required", "no certificate"}
+	certRequiredAlerts = []string{"certificate required", "alert(41)"}
 )
 
 // classify says why a request failed, in one word the transport acts on.
@@ -624,8 +626,23 @@ func (t *transport) failureError(f *failure) error {
 	default:
 		e = newError(ErrDeviceConnection, "the request to %s failed: %s", where, d)
 	}
+	if f.kind == "timeout" || f.kind == "connect_timeout" {
+		// The request's own timeout ran out, not the caller's context, so the
+		// error mustn't match context.DeadlineExceeded as the network error does.
+		return e.withCause(&deviceTimeout{after: t.timeout})
+	}
 	return e.withCause(f.cause)
 }
+
+// deviceTimeout is the cause of the error for a device that didn't connect or
+// answer within Options.Timeout. It is a net.Error whose Timeout method reports
+// true, and unlike the network error it replaces, it doesn't match
+// context.DeadlineExceeded: only the caller's context ending does.
+type deviceTimeout struct{ after time.Duration }
+
+func (e *deviceTimeout) Error() string   { return "timed out after " + seconds(e.after) }
+func (e *deviceTimeout) Timeout() bool   { return true }
+func (e *deviceTimeout) Temporary() bool { return true }
 
 // seconds writes a duration as the other packages do: "10 s", "0.5 s".
 func seconds(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'g', -1, 64) + " s" }
