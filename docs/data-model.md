@@ -86,7 +86,7 @@ What `read()` and `watch()` return, and what the switch methods and `set_mode()`
 
 Both packages have `reading.channel(n)`, which raises `ChannelError` for a number that isn't 1 to 4, and `reading.group(n)`, which raises `GroupError` for a group without channels. In JavaScript they are methods that JSON leaves out.
 
-The groups come from three answers that the relay gives one after the other: which group each channel is in, the groups' relay states and their modes. While an installer regroups the channels, these can disagree for a moment; a reading then holds only the groups that the first two share, and the next reading has them all.
+The groups come from three answers that the relay gives one after the other: which group each channel is in, the groups' relay states and their modes. The first is kept for a minute; when the other two name other groups, the client reads all three again. If an installer regroups the channels in the middle of that, they can still disagree: a reading then holds only the groups that the first two share, so a channel's `group` may be missing from `groups` until the next reading. A channel moved between two groups that both stay shows in its new group within a minute.
 
 ### RelayGroup
 

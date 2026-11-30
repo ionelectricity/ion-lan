@@ -7,6 +7,7 @@ const { test } = require('node:test');
 
 const {
   CommandTimeoutError,
+  DeviceBusyError,
   DeviceError,
   DeviceNotReadyError,
   GroupError,
@@ -213,13 +214,42 @@ test('demand management and its transition', async (t) => {
 test('a mode change that does not settle', async (t) => {
   const sim = await device(t);
   const relay = connect(t, sim);
+  await relay.setMode(RelayMode.MANUAL_OVERRIDE, 1);
   await sim.control({ stuck: [1] });
   const pattern = /^Group 1 didn't reach the mode managed within 0\.5 s/;
   await rejectsWith(relay.setMode(RelayMode.MANAGED, 1, { timeoutSeconds: 0.5 }), CommandTimeoutError, pattern);
+  // Still in manual override, but on its way to managed: no switch command until it gets there.
+  await rejectsWith(relay.turnOn(1), RelayModeError, /still under way for group 1 \(to managed\)/);
   // The relay still has the change on its way, so another mode is refused, with its reason.
   const error = await rejectsWith(relay.setMode(RelayMode.MANUAL_OVERRIDE, 1), RelayModeError, /pending transition to 'managed'/);
   assert.equal(error.name, 'RelayModeError');
   assert.deepEqual(error.groups, [1]);
+});
+
+test('a switch waits for a command the other way', async (t) => {
+  const sim = await device(t);
+  const relay = connect(t, sim);
+  await relay.setMode(RelayMode.MANUAL_OVERRIDE, 1); // group 1 is on
+  await send(sim, 'PATCH', '/api/relays', { desired: { group_1: false } }); // another app switches it off
+  const reading = await relay.turnOn(1); // waits for that, then switches it on again
+  assert.equal(reading.group(1).on, true);
+  await sleep(400);
+  assert.equal((await relay.read()).group(1).on, true); // and on it stays
+});
+
+test('a group map that cannot be read again', async (t) => {
+  const sim = await device(t);
+  const relay = new SmartRelay(HOST, { port: sim.port, https: false, busyDelaySeconds: 0.01 });
+  t.after(() => relay.close());
+  await relay.readGroups(); // reads the map and keeps it
+  relay.groupMapMaxAgeMs = 0; // every reading asks for the map again
+  await sim.control({ busy: 4 }); // the map's request and its three retries are refused
+  assert.equal((await relay.readGroups()).length, 4); // with the map it had
+  assert.equal((await sim.state()).requests['GET /api/relays/groups'], 5);
+  const fresh = new SmartRelay(HOST, { port: sim.port, https: false, busyDelaySeconds: 0.01 });
+  t.after(() => fresh.close());
+  await sim.control({ busy: 4 }); // without a map to fall back on, the error comes through
+  await rejectsWith(fresh.readGroups(), DeviceBusyError);
 });
 
 test('locked groups and their release', async (t) => {
@@ -288,6 +318,8 @@ test('bad arguments', async (t) => {
   await rejectsWith(relay.switch({ 1: 'on' }), TypeError, /true or false/);
   await rejectsWith(relay.switch({}), GroupError);
   await rejectsWith(relay.switch({ 9: true }), GroupError);
+  await rejectsWith(relay.turnOff([]), GroupError, /at least one group/); // an empty selection isn't "every group"
+  await rejectsWith(relay.setMode(RelayMode.SCHEDULE, []), GroupError);
   for (const mode of ['automatic', 'fault', RelayMode.TIMETABLE, 'unlock']) {
     await rejectsWith(relay.setMode(mode, 1), TypeError, /setMode\(\) takes schedule, manual_override, managed/);
   }

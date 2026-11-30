@@ -230,7 +230,7 @@ def relay_states(relays: Any) -> Tuple[Dict[int, bool], Dict[int, Optional[bool]
     if not isinstance(relays, Mapping):
         raise DeviceError("The relay's states are not an object.")
     reported = _by_group(relays.get("reported"), "reported states")
-    desired = _by_group(relays.get("desired", {}), "desired states")
+    desired = _by_group(relays.get("desired") or {}, "desired states")  # null: no command pending
     for group, value in reported.items():
         if not isinstance(value, bool):
             raise DeviceError(f"The relay reports {value!r} for group {group}, not true or false.")

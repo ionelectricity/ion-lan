@@ -913,7 +913,7 @@ Design decisions, on top of the October ones that still hold (one request at a t
 - **`RelayInfo`**: `firmware_version` is deviceInfo's `fwVersion` (the network chip), `controller_version` its `ctrlVersion`, else the info page's `versao`; the firmware's `"unknown"` reads as missing.
 - **Private wire modules** renamed `_wire.py` and `wire.ts` (they no longer hold "v1" requests). They send only `GET /api/deviceInfo`, `POST /api/readInfo`, `POST /api/readFile`, `GET /api/relays/groups`, `GET`/`PATCH /api/relays` and `GET`/`PATCH /api/relays/modes`.
 - **JavaScript readings** get `channel(n)` and `group(n)` as non-enumerable methods, so `JSON.stringify()`, spreads and the fixture comparisons see only the fields; `RelayMode.COMMANDABLE` sits on the frozen `RelayMode` object, outside the `RelayMode` type.
-- **UNPLANNED stubs**: `upload_https_certificate()`, `https_certificate()`, `reset_https_certificate()`, `upload_mqtt_certificate()` and a module-level `discover()` (async in Python, resolving to clients) raise `NotSupportedError` with the spec's message; firmware issue #104 is cited in code comments only.
+- **UNPLANNED stubs**: `upload_https_certificate()`, `https_certificate()`, `reset_https_certificate()`, `upload_mqtt_certificate()` and a module-level `discover()` (async in Python, resolving to clients) raise `NotSupportedError` with the spec's message; the firmware issue that catalogues them is cited by number in code comments only.
 - **Test certificates**: this sandbox has no `openssl` command, so `simulator/make_certs.py` falls back to the `cryptography` package (same files, EC P-256, 30 days). CI keeps using `openssl`.
 
 ### Wire facts (relay firmware: main c3af8d8, the PATCH branch d23fada with the group keys of #86 and PATCH of #90, issue #94; HANblue firmware main bcea0fb)
@@ -935,16 +935,31 @@ HANblue, `main/rest_server.c` at bcea0fb against 125d020: `/api/meter/snapshot` 
 
 ### Tests
 
-- Python: 161 tests pass on Python 3.9.25, 3.11.15 and 3.12.15 (`python/.venv*`, with `cryptography` for the certificates), about 40 s each, 4 of them for the command line (af9e99f); `ruff check python simulator` clean.
-- JavaScript: 132 tests pass on Node 18.20.8, 20.20.2, 22.23.4 and 24.22.1 (`PYTHON` pointing at a venv with `cryptography`); `test/typings.ts` compiles against the built declarations; `npm pack --dry-run` lists 27 files, 49.5 kB.
+- Python: 165 tests pass on Python 3.9.25, 3.11.15 and 3.12.15 (`python/.venv*`, with `cryptography` for the certificates), about 44 s each, 4 of them for the command line (af9e99f) and 4 for the review's fixes; `ruff check python simulator` clean.
+- JavaScript: 135 tests pass on Node 18.20.8, 20.20.2, 22.23.4 and 24.22.1 (`PYTHON` pointing at a venv with `cryptography`); `test/typings.ts` compiles against the built declarations; `npm pack --dry-run` lists 27 files, 49.5 kB.
 - Not tested: a real relay or HANblue (none in the sandbox); the firmware's #94 behaviour, which isn't merged (the simulator follows the issue's text); Python 3.10 and 3.13 to 3.15 and Node 26 (CI runs them); CI itself on this branch until the PR opens.
 
 ### Open for Gustavo
 
 - **Old internal records in `docs/`.** The October sections of this worklog, `ai-agent-ledger.md`, `inventory.md` and `20261031 prompt.txt` name the product codename, the old repository names and local paths. They were left as they are (they record what happened, and the prompt is yours); before this repository goes public they should move to a private repository or be rewritten.
 - **Switch commands for `managed` groups.** The firmware takes ON/OFF for a group under demand management (a comment in `group_accepts_external_commands()` calls it a legitimate override of demand management); the packages refuse it, as the spec and the app do. Say if drivers should be allowed to override demand management.
-- **Schedule overrides.** Firmware built with `CONFIG_HB_TIMETABLE_OVERRIDES` takes ON/OFF for a group on its schedule, but the packages refuse it because a client can't tell how the firmware was built. A feature list in `/api/deviceInfo` (asked for in issue #104) would let them allow it.
+- **Schedule overrides.** Firmware built with `CONFIG_HB_TIMETABLE_OVERRIDES` takes ON/OFF for a group on its schedule, but the packages refuse it because a client can't tell how the firmware was built. A feature list in `/api/deviceInfo` (asked for in the UNPLANNED firmware issue) would let them allow it.
 - **The reported mode during a release.** Between the exit write and EXTERN the measuring chip is in FREE, which the PATCH branch reports as `unlock`; #94 doesn't say what replaces it. The packages read any unknown name as `unknown` and wait for `manual_override`, which works whatever it becomes.
 - **`authEnabled`** says nothing about mTLS builds; the packages only use it for `passcode_required`.
 - **`discover()`'s result**: clients for the devices found (Python a list of `AsyncSmartRelay`/`AsyncHANblue`, JavaScript an array of `SmartRelay`/`HANblue`). To confirm once the firmware has a codename-free mDNS service.
 - From October and still open: the CA file and client certificates for installers (`TODO(sampaio96)` in both READMEs), the scale of the harmonics, the licence (MIT), the npm org before publishing.
+
+### Review of PR #1, and what changed after it
+
+A behavioural review of the diff (scratch, not committed) found, and the follow-up commit fixed in both packages:
+
+- A switch could be confirmed and then undone: the firmware answers a command for relays already in the requested state with `desired` null, but keeps an earlier command for the other state in force (`Relay_ApplyDesiredCommand()` returns before it sets the new target; the simulator copies it). A command for a group with an opposite command pending now waits for that one to clear first, within the same timeout. A test reproduces it with a PATCH from another app. Worth fixing in the firmware too: set the target before that early return.
+- Python checked `timeout` only after sending; now all four commands check it first (`ValueError`, like JavaScript's `RangeError`).
+- A group with a mode change under way (`mode_pending` set) took switch commands and timed out; now `RelayModeError`.
+- JavaScript took `turnOn([])` as every group; an empty list now throws `GroupError`. Python can't tell `turn_on(*[])` from `turn_on()`, so its docs warn instead.
+- A busy relay failing the minute's re-read of the group map failed the reading; the kept map now stays in use (only for that age-based re-read, not when the groups changed).
+- After a regroup is noticed, the relays' and modes' answers are read again with the new map, so the three agree in nearly every case.
+- Python refused `"desired": null` in `/api/relays`, which JavaScript took; both take it now, with a fixture case.
+- The READMEs promised that the next reading shows a regroup; a channel moved between two groups that both stay shows within a minute (the map's age), which the docs now say.
+
+Left as they are: a failure of the final read after a carried-out command reports an error although the command went through (rare: the transport already retries busy answers); the simulator's release from a lock goes straight to `manual_override`, with no intermediate reported mode, because #94 doesn't say what that mode would be.

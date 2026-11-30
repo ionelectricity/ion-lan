@@ -64,6 +64,14 @@ def _numbers(groups: Iterable[Any]) -> Tuple[int, ...]:
     return tuple(dict.fromkeys(groups))
 
 
+def _check_timeout(timeout: Any) -> float:
+    """The timeout of a command, or ValueError before anything is sent."""
+    number = isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
+    if not number or not 0 < timeout < float("inf"):  # also refuses NaN
+        raise ValueError(f"timeout must be a positive number of seconds, not {timeout!r}.")
+    return float(timeout)
+
+
 def _join(items: List[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
@@ -200,10 +208,20 @@ class AsyncSmartRelay(AsyncClient):
         """The group of each channel. The map changes only when an installer regroups the
         channels, so it is kept, and read again every minute or when the groups change."""
         now = time.monotonic()
-        if refresh or self._group_map is None or now - self._group_map_at >= self._group_map_max_age:
-            self._group_map = _decode.group_map(await self._request(_wire.GROUP_MAP))
-            self._group_map_at = now
-        return self._group_map
+        cached = self._group_map
+        if refresh or cached is None or now - self._group_map_at >= self._group_map_max_age:
+            try:
+                fresh = _decode.group_map(await self._request(_wire.GROUP_MAP))
+            except (DeviceBusyError, NoDataError) as exc:
+                if refresh or cached is None:
+                    raise
+                # The relay reads the map from its measuring chip, which can be busy: keep the one
+                # it gave before, and ask again on the next reading.
+                _log.debug("%s: kept the group map, which couldn't be read again: %s", self.host, exc)
+                return cached
+            self._group_map, self._group_map_at = fresh, now
+            return fresh
+        return cached
 
     async def _group_state(self) -> Tuple[Tuple[int, ...], Any, Any]:
         """The group map, the relays' states and the groups' modes."""
@@ -212,13 +230,17 @@ class AsyncSmartRelay(AsyncClient):
         modes = await self._request(_wire.MODES)
         if not _decode.answers_agree(groups, relays, modes):  # regrouped since the map was read
             groups = await self._channel_groups(refresh=True)
+            relays = await self._request(_wire.RELAYS)  # read with the new map, so the three agree
+            modes = await self._request(_wire.MODES)
         return groups, relays, modes
 
     async def turn_on(self, *groups: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
         """Switch relay groups on, and wait until the relay reports them on.
 
         Args:
-            groups: The groups to switch, 1 to 4; none for every group.
+            groups: The groups to switch, 1 to 4; none for every group. So
+                turn_on(*chosen) switches every group when `chosen` is empty:
+                check a list you built before passing it.
             timeout: Seconds to wait for the relays to move.
 
         Returns:
@@ -232,16 +254,20 @@ class AsyncSmartRelay(AsyncClient):
             RelayModeError: A group's mode doesn't take switch commands (its
                 schedule or demand management drives it). Nothing is sent.
                 Use set_mode(RelayMode.MANUAL_OVERRIDE, group) first.
-            CommandTimeoutError: The relays didn't move in time.
+            CommandTimeoutError: The relays didn't move in time. The relay keeps
+                the command and may still carry it out.
+
+        A command sent while another one is still moving a group the other way
+        waits for that one to finish first, within the same timeout.
         """
-        numbers = _numbers(groups)
-        return await self._switch(lambda current: {n: True for n in _existing(current, numbers)}, timeout)
+        numbers, seconds = _numbers(groups), _check_timeout(timeout)
+        return await self._switch(lambda current: {n: True for n in _existing(current, numbers)}, seconds)
 
     async def turn_off(self, *groups: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
         """Switch relay groups off (none given: every group), and wait until the relay
         reports them off. See turn_on()."""
-        numbers = _numbers(groups)
-        return await self._switch(lambda current: {n: False for n in _existing(current, numbers)}, timeout)
+        numbers, seconds = _numbers(groups), _check_timeout(timeout)
+        return await self._switch(lambda current: {n: False for n in _existing(current, numbers)}, seconds)
 
     async def switch(self, states: Mapping[int, bool], *, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
         """Switch several groups at once, some on and some off: switch({1: True, 2: False}).
@@ -251,13 +277,13 @@ class AsyncSmartRelay(AsyncClient):
         for group, on in states.items():
             if not isinstance(on, bool):
                 raise TypeError(f"The state of group {group!r} must be True or False, not {on!r}.")
-        numbers = _numbers(states)
+        numbers, seconds = _numbers(states), _check_timeout(timeout)
 
         def targets(current: Tuple[RelayGroup, ...]) -> Dict[int, bool]:
             _existing(current, numbers)
             return {n: states[n] for n in numbers}
 
-        return await self._switch(targets, timeout)
+        return await self._switch(targets, seconds)
 
     async def set_mode(
         self, mode: Union[RelayMode, str], *groups: int, timeout: float = COMMAND_TIMEOUT
@@ -294,7 +320,7 @@ class AsyncSmartRelay(AsyncClient):
             CommandTimeoutError: a group didn't get there in time.
         """
         wanted = _commandable(mode)
-        numbers = _numbers(groups)
+        numbers, timeout = _numbers(groups), _check_timeout(timeout)
         async with self._lock():
             current = await self.read_groups()
             chosen = _existing(current, numbers)
@@ -333,6 +359,14 @@ class AsyncSmartRelay(AsyncClient):
             locked = [g for g in chosen if g.locked]
             if locked:
                 raise _locked_error(locked)
+            changing = [g for g in chosen if g.mode_pending is not None]
+            if changing:
+                listed = _join([f"group {g.group} (to {g.mode_pending})" for g in changing])
+                raise RelayModeError(
+                    f"A mode change is still under way for {listed}, so the relay can't take a switch "
+                    "command for it yet. Wait for set_mode() to return, or until mode_pending is None.",
+                    tuple(g.group for g in changing),
+                )
             refused = [g for g in chosen if not g.switchable]
             if refused:
                 numbers = _numbers_text(g.group for g in refused)
@@ -343,18 +377,40 @@ class AsyncSmartRelay(AsyncClient):
                     f"set_mode(RelayMode.MANUAL_OVERRIDE, {numbers}).",
                     tuple(g.group for g in refused),
                 )
+            deadline = time.monotonic() + timeout
+            opposite = tuple(g.group for g in chosen if g.pending not in (None, targets[g.group]))
+            if opposite:
+                # The relay answers a command for relays already in that state with "done", and
+                # leaves an earlier command for the other state in force: wait for that one first.
+                await self._wait_for_pending(opposite, deadline, timeout)
             if self._mode_changed_at is not None:  # the relay's rule: a pause after a mode change
                 remaining = self._mode_changed_at + self._mode_change_gap - time.monotonic()
                 if remaining > 0:
                     await asyncio.sleep(remaining)
             answer = await self._request(_wire.switch(targets))
-            await self._confirm_switch(targets, answer, timeout)
+            await self._confirm_switch(targets, answer, deadline, timeout)
             return await self.read()
 
-    async def _confirm_switch(self, targets: Dict[int, bool], answer: Any, timeout: float) -> None:
+    async def _wait_for_pending(self, groups: Tuple[int, ...], deadline: float, timeout: float) -> None:
+        """Wait until no command is pending for these groups, or CommandTimeoutError."""
+        while True:
+            await asyncio.sleep(self._confirm_interval)
+            _reported, desired = _decode.relay_states(await self._request(_wire.RELAYS))
+            busy = tuple(n for n in groups if desired.get(n) is not None)
+            if not busy:
+                return
+            if time.monotonic() + self._confirm_interval > deadline:
+                raise CommandTimeoutError(
+                    f"{_names(busy)} still had another switch command under way after {timeout:g} s, so "
+                    "nothing was sent. read() shows the groups' states.",
+                    busy,
+                )
+
+    async def _confirm_switch(
+        self, targets: Dict[int, bool], answer: Any, deadline: float, timeout: float
+    ) -> None:
         """Check the relays' states until every group reports its target and no command
         is pending, or the time is up."""
-        deadline = time.monotonic() + timeout
         while True:
             reported, desired = _decode.relay_states(answer)
             waiting = tuple(
@@ -366,8 +422,9 @@ class AsyncSmartRelay(AsyncClient):
                 states = {targets[n] for n in waiting}
                 how = f" {'on' if states.pop() else 'off'}" if len(states) == 1 else ""
                 raise CommandTimeoutError(
-                    f"{_names(waiting)} didn't switch{how} within {timeout:g} s. read() shows the groups' "
-                    "states; a protection trip or a switch on the panel can keep relays from switching.",
+                    f"{_names(waiting)} didn't switch{how} within {timeout:g} s. The relay keeps the command "
+                    "and may still carry it out; read() shows the groups' states. A protection trip or a "
+                    "switch on the panel can keep relays from switching.",
                     waiting,
                 )
             await asyncio.sleep(self._confirm_interval)

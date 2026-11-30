@@ -109,7 +109,7 @@ The mode says what drives the group:
 
 `setMode()` chooses one of the first three, `RelayMode.COMMANDABLE`. The relay only reports the others.
 
-When an installer regroups the channels, the next reading shows the new groups.
+When an installer regroups the channels, the next reading shows the new groups if the set of groups changed; a channel moved between two groups that both stay shows in its new group within a minute.
 
 ### Harmonics
 
@@ -141,7 +141,7 @@ await relay.turnOff([1, 3]);                        // a list of groups
 await relay.switch({ 1: true, 2: false });          // some on and some off
 ```
 
-Without group numbers, `turnOn()`, `turnOff()` and `setMode()` apply to every group. The modes' values work too: `setMode('manual_override', 2)`.
+Without group numbers, `turnOn()`, `turnOff()` and `setMode()` apply to every group; an empty list throws a `GroupError`, so a selection that came out empty doesn't switch everything. The modes' values work too: `setMode('manual_override', 2)`.
 
 `setMode()` waits until the relay reports the new mode, and resolves to a reading. It sends nothing when the groups have the mode already. The relay needs 3 seconds between a mode change and a switch command; the library waits for them, so your code needs no pause of its own.
 
@@ -149,9 +149,9 @@ The switch methods check the groups first, and send nothing when one of them can
 
 - `GroupError`: the group doesn't exist (no channel is in it).
 - `RelayLockedError`: the group is locked (see below).
-- `RelayModeError`: the group's mode doesn't take switch commands: its schedule or demand management drives it. The message names the groups and their modes, and `groups` lists them. Use `setMode(RelayMode.MANUAL_OVERRIDE, ...)` first.
+- `RelayModeError`: the group's mode doesn't take switch commands: its schedule or demand management drives it, or a mode change is still under way. The message names the groups and their modes, and `groups` lists them. Use `setMode(RelayMode.MANUAL_OVERRIDE, ...)` first.
 
-Then they send one command and wait until the relay reports each group in its new state, with no command pending, and resolve to a reading. If that doesn't happen within `timeoutSeconds` (10 by default; `turnOn(2, { timeoutSeconds: 20 })` waits longer), they reject with a `CommandTimeoutError`, whose `groups` are the groups that didn't get there. `setMode()` takes the same option.
+Then they send one command and wait until the relay reports each group in its new state, with no command pending, and resolve to a reading. A command for a group that another command is still moving the other way waits for that one first. If all this doesn't happen within `timeoutSeconds` (10 by default; `turnOn(2, { timeoutSeconds: 20 })` waits longer), they reject with a `CommandTimeoutError`, whose `groups` are the groups that didn't get there; the relay keeps the command and may still carry it out. `setMode()` takes the same option.
 
 ### Releasing a locked group
 

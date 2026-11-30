@@ -165,6 +165,41 @@
       }
     },
     {
+      "name": "a relays answer whose desired is null: no command pending",
+      "page": {
+        "vrms_pe": 0.52,
+        "m_data": [
+          {"time": 1793383521000, "eap": 125310, "eam": 0, "freq": 49.987, "vrms": 231.42, "irms": 4.215, "pactive": 925, "papparent": 975, "pfactor": 0.949, "pap": 925, "pam": 0, "phase": 0.0, "vsgh1": 231.42, "vsgh2n": 4.63, "vthds": 0.024, "isgh1": 4.215, "isgh2n": 0.421, "ithds": 0.118, "flag": 0, "relay": 9, "vh1_real": 231.42, "vh1_imag": 0.0, "ih1_real": 4.215, "ih1_imag": 0.0},
+          {"time": 1793383521000, "eap": 0, "eam": 64218, "freq": 49.987, "vrms": 231.05, "irms": 6.112, "pactive": -1398, "papparent": 1412, "pfactor": -0.99, "pap": 0, "pam": 1398, "phase": 0.0, "vsgh1": 231.05, "vsgh2n": 4.62, "vthds": 0.026, "isgh1": 6.112, "isgh2n": 0.611, "ithds": 0.041, "flag": 0, "relay": 9, "vh1_real": 231.05, "vh1_imag": 0.0, "ih1_real": 6.112, "ih1_imag": 0.0},
+          {"time": 1793383521000, "eap": 830511, "eam": 0, "freq": 49.988, "vrms": 230.88, "irms": 0.0, "pactive": 0, "papparent": 0, "pfactor": 0.0, "pap": 0, "pam": 0, "phase": 0.0, "vsgh1": 230.88, "vsgh2n": 4.62, "vthds": 0.025, "isgh1": 0.0, "isgh2n": 0.0, "ithds": 0.0, "flag": 0, "relay": 8, "vh1_real": 230.88, "vh1_imag": 0.0, "ih1_real": 0.0, "ih1_imag": 0.0},
+          {"time": 1793383521000, "eap": 4207, "eam": 0, "freq": 49.987, "vrms": 231.2, "irms": 0.0, "pactive": 0, "papparent": 0, "pfactor": 0.0, "pap": 0, "pam": 0, "phase": 0.0, "vsgh1": 231.2, "vsgh2n": 4.62, "vthds": 0.027, "isgh1": 0.0, "isgh2n": 0.0, "ithds": 0.0, "flag": 0, "relay": 8, "vh1_real": 231.2, "vh1_imag": 0.0, "ih1_real": 0.0, "ih1_imag": 0.0}
+        ],
+        "_meta": {"dataState": "fresh", "relayManualState": [0, 1, 0, 1], "fwStatus": "FW_IDLE", "fwCurrentRecordNumber": 0, "fwTotalRecords": 0, "fwVersion": "1.4.2"}
+      },
+      "groups": {"channel_1": "group_1", "channel_2": "group_2", "channel_3": "group_3", "channel_4": "group_4"},
+      "relays": {"desired": null, "reported": {"group_1": true, "group_2": true, "group_3": false, "group_4": false}},
+      "modes": {"group_1": {"reported": "schedule", "desired": null}, "group_2": {"reported": "manual_override", "desired": null}, "group_3": {"reported": "schedule", "desired": null}, "group_4": {"reported": "manual_override", "desired": null}},
+      "expected": {
+        "time": "2026-10-30T18:05:21.000Z",
+        "stale": false,
+        "channels": [
+          {"channel": 1, "group": 1, "relay_on": true, "voltage": 231.42, "current": 4.215, "active_power": 925, "apparent_power": 975, "power_factor": 0.949, "frequency": 49.987, "energy_imported": 125310, "energy_exported": 0, "voltage_thd": 0.024, "current_thd": 0.118},
+          {"channel": 2, "group": 2, "relay_on": true, "voltage": 231.05, "current": 6.112, "active_power": -1398, "apparent_power": 1412, "power_factor": -0.99, "frequency": 49.987, "energy_imported": 0, "energy_exported": 64218, "voltage_thd": 0.026, "current_thd": 0.041},
+          {"channel": 3, "group": 3, "relay_on": false, "voltage": 230.88, "current": 0.0, "active_power": 0, "apparent_power": 0, "power_factor": 0.0, "frequency": 49.988, "energy_imported": 830511, "energy_exported": 0, "voltage_thd": 0.025, "current_thd": 0.0},
+          {"channel": 4, "group": 4, "relay_on": false, "voltage": 231.2, "current": 0.0, "active_power": 0, "apparent_power": 0, "power_factor": 0.0, "frequency": 49.987, "energy_imported": 4207, "energy_exported": 0, "voltage_thd": 0.027, "current_thd": 0.0}
+        ],
+        "groups": [
+          {"group": 1, "channels": [1], "on": true, "pending": null, "mode": "schedule", "mode_cause": null, "mode_pending": null, "locked": false, "switchable": false},
+          {"group": 2, "channels": [2], "on": true, "pending": null, "mode": "manual_override", "mode_cause": null, "mode_pending": null, "locked": false, "switchable": true},
+          {"group": 3, "channels": [3], "on": false, "pending": null, "mode": "schedule", "mode_cause": null, "mode_pending": null, "locked": false, "switchable": false},
+          {"group": 4, "channels": [4], "on": false, "pending": null, "mode": "manual_override", "mode_cause": null, "mode_pending": null, "locked": false, "switchable": true}
+        ],
+        "active_power": -473,
+        "energy_imported": 960028,
+        "energy_exported": 64218
+      }
+    },
+    {
       "name": "a group map with a group out of range",
       "page": {
         "vrms_pe": 0.5,

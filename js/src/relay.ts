@@ -106,8 +106,12 @@ export interface CommandOptions {
   timeoutSeconds?: number;
 }
 
-/** The groups a command names, without repeats, in order; none is an empty list. */
+/** The groups a command names, without repeats, in order; none (undefined) is an empty list. */
 function groupNumbers(groups: Groups | undefined): number[] {
+  if (Array.isArray(groups) && groups.length === 0) {
+    // An empty list is more often a selection that came out empty than a wish to switch everything.
+    throw new GroupError('Give at least one group, or leave the groups out for every group.');
+  }
   const list: readonly unknown[] = groups === undefined ? [] : Array.isArray(groups) ? groups : [groups];
   for (const group of list) {
     if (typeof group !== 'number' || !ALL_GROUPS.includes(group)) {
@@ -264,7 +268,11 @@ export class SmartRelay {
    * group)); a RelayModeError for a group whose mode doesn't take switch
    * commands (its schedule or demand management drives it: use
    * setMode(RelayMode.MANUAL_OVERRIDE, group) first). Rejects with a
-   * CommandTimeoutError when the relays don't move in time.
+   * CommandTimeoutError when the relays don't move in time; the relay keeps
+   * the command and may still carry it out. An empty list throws a GroupError:
+   * leave the groups out to switch every group. A command sent while another
+   * one is still moving a group the other way waits for that one to finish
+   * first, within the same timeout.
    */
   async turnOn(groups?: Groups, options?: CommandOptions): Promise<RelayReading> {
     const timeout = timeoutOf(options);
@@ -486,19 +494,35 @@ export class SmartRelay {
    * channels, so it is kept, and read again every minute or when the groups change. */
   private async groupsOfChannels(refresh = false): Promise<number[]> {
     const now = performance.now();
-    if (refresh || this.channelGroups === null || now - this.channelGroupsAt >= this.groupMapMaxAgeMs) {
-      this.channelGroups = groupMap(await this.call(wire.GROUP_MAP));
+    const cached = this.channelGroups;
+    if (refresh || cached === null || now - this.channelGroupsAt >= this.groupMapMaxAgeMs) {
+      let fresh: number[];
+      try {
+        fresh = groupMap(await this.call(wire.GROUP_MAP));
+      } catch (error) {
+        // The relay reads the map from its measuring chip, which can be busy: keep the one it
+        // gave before, and ask again on the next reading.
+        if (refresh || cached === null || !(error instanceof DeviceBusyError || error instanceof NoDataError)) throw error;
+        return cached;
+      }
+      this.channelGroups = fresh;
       this.channelGroupsAt = now;
+      return fresh;
     }
-    return this.channelGroups;
+    return cached;
   }
 
   /** The group map, the relays' states and the groups' modes. */
   private async groupState(): Promise<[number[], unknown, unknown]> {
     let groups = await this.groupsOfChannels();
-    const relays = await this.call(wire.RELAYS);
-    const modes = await this.call(wire.MODES);
-    if (!answersAgree(groups, relays, modes)) groups = await this.groupsOfChannels(true); // regrouped meanwhile
+    let relays = await this.call(wire.RELAYS);
+    let modes = await this.call(wire.MODES);
+    if (!answersAgree(groups, relays, modes)) {
+      // Regrouped since the map was read: read the map again, then the rest with it, so the three agree.
+      groups = await this.groupsOfChannels(true);
+      relays = await this.call(wire.RELAYS);
+      modes = await this.call(wire.MODES);
+    }
     return [groups, relays, modes];
   }
 
@@ -512,6 +536,15 @@ export class SmartRelay {
       const chosen = [...targets.keys()].map((n) => pickGroup(current, n));
       const locked = chosen.filter((g) => g.locked);
       if (locked.length > 0) throw lockedError(locked);
+      const changing = chosen.filter((g) => g.modePending !== null);
+      if (changing.length > 0) {
+        throw new RelayModeError(
+          `A mode change is still under way for ${join(changing.map((g) => `group ${g.group} (to ${g.modePending})`))}, ` +
+            "so the relay can't take a switch command for it yet. Wait for setMode() to resolve, or until " +
+            'modePending is null.',
+          changing.map((g) => g.group),
+        );
+      }
       const refused = chosen.filter((g) => !g.switchable);
       if (refused.length > 0) {
         const numbers = refused.map((g) => g.group);
@@ -522,21 +555,47 @@ export class SmartRelay {
           numbers,
         );
       }
+      const deadline = performance.now() + timeoutSeconds * 1000;
+      const opposite = chosen.filter((g) => g.pending !== null && g.pending !== targets.get(g.group)).map((g) => g.group);
+      // The relay answers a command for relays already in that state with "done", and leaves an
+      // earlier command for the other state in force: wait for that one first.
+      if (opposite.length > 0) await this.waitForPending(opposite, deadline, timeoutSeconds);
       if (this.modeChangedAt !== null) {
         // The relay's rule: a pause after a mode change.
         const remaining = this.modeChangedAt + this.modeChangeGapMs - performance.now();
         if (remaining > 0) await sleep(remaining);
       }
       const answer = await this.call(wire.switchGroups(targets));
-      await this.confirmSwitch(targets, answer, timeoutSeconds);
+      await this.confirmSwitch(targets, answer, deadline, timeoutSeconds);
       return this.read();
     });
   }
 
+  /** Wait until no command is pending for these groups, or CommandTimeoutError. */
+  private async waitForPending(groups: readonly number[], deadline: number, timeoutSeconds: number): Promise<void> {
+    for (;;) {
+      await sleep(this.confirmIntervalMs);
+      const { desired } = relayStates(await this.call(wire.RELAYS));
+      const busy = groups.filter((n) => (desired.get(n) ?? null) !== null);
+      if (busy.length === 0) return;
+      if (performance.now() + this.confirmIntervalMs > deadline) {
+        throw new CommandTimeoutError(
+          `${groupNames(busy)} still had another switch command under way after ${timeoutSeconds} s, so nothing ` +
+            "was sent. read() shows the groups' states.",
+          busy,
+        );
+      }
+    }
+  }
+
   /** Check the relays' states until every group reports its target and no command
    * is pending, or the time is up. */
-  private async confirmSwitch(targets: ReadonlyMap<number, boolean>, answer: unknown, timeoutSeconds: number): Promise<void> {
-    const deadline = performance.now() + timeoutSeconds * 1000;
+  private async confirmSwitch(
+    targets: ReadonlyMap<number, boolean>,
+    answer: unknown,
+    deadline: number,
+    timeoutSeconds: number,
+  ): Promise<void> {
     for (;;) {
       const { reported, desired } = relayStates(answer);
       const waiting = [...targets]
@@ -547,8 +606,9 @@ export class SmartRelay {
         const states = new Set(waiting.map((n) => targets.get(n)));
         const how = states.size === 1 ? ` ${[...states][0] ? 'on' : 'off'}` : '';
         throw new CommandTimeoutError(
-          `${groupNames(waiting)} didn't switch${how} within ${timeoutSeconds} s. read() shows the groups' ` +
-            'states; a protection trip or a switch on the panel can keep relays from switching.',
+          `${groupNames(waiting)} didn't switch${how} within ${timeoutSeconds} s. The relay keeps the command ` +
+            "and may still carry it out; read() shows the groups' states. A protection trip or a switch on the " +
+            'panel can keep relays from switching.',
           waiting,
         );
       }

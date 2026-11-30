@@ -13,6 +13,7 @@ from ion_lan import (
     AsyncSmartRelay,
     ChannelError,
     CommandTimeoutError,
+    DeviceBusyError,
     DeviceError,
     DeviceNotReadyError,
     GroupError,
@@ -200,13 +201,57 @@ async def test_demand_management_and_its_transition(simulate: Simulate) -> None:
 async def test_a_mode_change_that_does_not_settle(simulate: Simulate) -> None:
     server = simulate(device())
     async with connect(server) as relay:
+        await relay.set_mode(RelayMode.MANUAL_OVERRIDE, 1)
         server.device.control({"stuck": [1]})
         with pytest.raises(CommandTimeoutError, match="Group 1 didn't reach the mode managed within 0.5 s"):
             await relay.set_mode(RelayMode.MANAGED, 1, timeout=0.5)
+        # Still in manual override, but on its way to managed: no switch command until it gets there.
+        with pytest.raises(RelayModeError, match=r"still under way for group 1 \(to managed\)"):
+            await relay.turn_on(1)
         # The relay still has the change on its way, so another mode is refused, with its reason.
         with pytest.raises(RelayModeError, match="pending transition to 'managed'") as raised:
             await relay.set_mode(RelayMode.MANUAL_OVERRIDE, 1)
         assert type(raised.value) is RelayModeError and raised.value.groups == (1,)
+
+
+async def test_a_switch_waits_for_a_command_the_other_way(simulate: Simulate) -> None:
+    server = simulate(device())
+    async with connect(server) as relay:
+        await relay.set_mode(RelayMode.MANUAL_OVERRIDE, 1)  # group 1 is on
+        send(server, "PATCH", "/api/relays", {"desired": {"group_1": False}})  # another app switches it off
+        reading = await relay.turn_on(1)  # waits for that, then switches it on again
+        assert reading.group(1).on is True
+        time.sleep(0.4)
+        assert (await relay.read()).group(1).on is True  # and on it stays
+
+
+async def test_timeouts_are_checked_before_anything_is_sent(simulate: Simulate) -> None:
+    server = simulate(device())
+    async with connect(server) as relay:
+        for timeout in (None, 0, -1, float("nan"), float("inf"), True, "10"):
+            with pytest.raises(ValueError, match="timeout must be a positive number"):
+                await relay.turn_on(1, timeout=timeout)  # type: ignore[arg-type]
+            with pytest.raises(ValueError, match="timeout must be a positive number"):
+                await relay.switch({1: False}, timeout=timeout)  # type: ignore[arg-type]
+            with pytest.raises(ValueError, match="timeout must be a positive number"):
+                await relay.set_mode(RelayMode.MANAGED, 1, timeout=timeout)  # type: ignore[arg-type]
+    assert commands(server) == [] and "GET /api/relays" not in server.device.state()["requests"]
+
+
+async def test_a_group_map_that_cannot_be_read_again(simulate: Simulate) -> None:
+    server = simulate(device())
+    async with connect(server) as relay:
+        relay._transport._busy_delay = 0.01
+        await relay.read_groups()  # reads the map and keeps it
+        relay._group_map_max_age = 0  # every reading asks for the map again
+        server.device.control({"busy": 4})  # the map's request and its three retries are refused
+        assert len(await relay.read_groups()) == 4  # with the map it had
+        assert server.device.state()["requests"]["GET /api/relays/groups"] == 5
+    async with connect(server) as fresh:  # without a map to fall back on, the error comes through
+        fresh._transport._busy_delay = 0.01
+        server.device.control({"busy": 4})
+        with pytest.raises(DeviceBusyError):
+            await fresh.read_groups()
 
 
 async def test_locked_groups_and_their_release(simulate: Simulate) -> None:
