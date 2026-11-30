@@ -16,9 +16,9 @@ Versions and results:
 
 | Where | Runtime | Tools | Result |
 |---|---|---|---|
-| Sandbox | Python 3.11.15 | httpx 0.29.0, pytest 9.2.0, anyio 4.16.0, ruff 0.17.6 | 132 passed; ruff clean |
-| Sandbox | Python 3.9.25, 3.13.13 | the same packages | 132 passed each |
-| Sandbox | Node.js 22.23.4, npm 11.4.2 | TypeScript 5.9.3, @types/node 18.19.130 | build and typings check clean; 79 passed |
+| Sandbox | Python 3.11.15 | httpx 0.29.0, pytest 9.2.0, anyio 4.16.0, ruff 0.17.6 | 134 passed; ruff clean |
+| Sandbox | Python 3.9.25, 3.13.13 | the same packages | 134 passed each |
+| Sandbox | Node.js 22.23.4, npm 11.4.2 | TypeScript 5.9.3, @types/node 18.19.130 | build and typings check clean; 80 passed |
 | GitHub Actions, run 46346418938 (`3b9d3c7`) | Python 3.9 (Ubuntu 24.04) to 3.13; Node.js 18.20.8, 20, 22, 24 | pytest 8.4.2 on 3.9 | every job passed (124 and 72 tests then) |
 
 Decisions:

@@ -330,3 +330,13 @@ test("revoke leaves another client's record; plain http only for this computer",
   assert.throws(() => new OAuthSession('x', { issuer: 'http://example.com/pool' }), /https/);
   new IonCloud(new StaticToken('x'), { baseUrl: 'http://localhost:8000/v4' });
 });
+
+test('a discovery document without optional fields', async () => {
+  const issuer = 'https://issuer.example/pool';
+  const document = { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token` };
+  const fetchDocument = async () => new Response(JSON.stringify(document), { status: 200 });
+  const endpoints = await new OAuthSession('x', { issuer, fetch: fetchDocument }).endpoints();
+  assert.deepEqual([endpoints.token, endpoints.revocation], [`${issuer}/token`, null]);
+  document.code_challenge_methods_supported = ['plain'];
+  await assert.rejects(new OAuthSession('x', { issuer, fetch: fetchDocument }).endpoints(), /S256/);
+});

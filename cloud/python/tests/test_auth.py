@@ -403,3 +403,33 @@ def test_plain_http_only_for_this_computer() -> None:
     with pytest.raises(ValueError, match="https"):
         OAuthSession("x", issuer="http://example.com/pool")
     IonCloud(StaticToken("x"), base_url="http://localhost:8000/v4").close()
+
+
+def test_threads_share_one_renewal(fake: Any) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    with session_for(fake) as session:
+        first = session.sign_in(timeout=10)
+        session._now = lambda: time.time() + 7200
+        with ThreadPoolExecutor(4) as pool:
+            tokens = set(pool.map(lambda _: session(), range(8)))
+    assert len(tokens) == 1 and first.access_token not in tokens
+    assert len([r for r in oauth_log(fake, "token") if r["form"]["grant_type"] == "refresh_token"]) == 1
+
+
+def test_a_discovery_document_without_optional_fields() -> None:
+    issuer = "https://issuer.example/pool"
+    document = {
+        "issuer": issuer,
+        "authorization_endpoint": f"{issuer}/authorize",
+        "token_endpoint": f"{issuer}/token",
+    }
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=document)))
+    with OAuthSession("x", issuer=issuer, http_client=client) as session:
+        endpoints = session.endpoints()
+    assert (endpoints.token, endpoints.revocation) == (f"{issuer}/token", None)
+    document["code_challenge_methods_supported"] = ["plain"]
+    with OAuthSession("x", issuer=issuer, http_client=client) as session:
+        with pytest.raises(OAuthError, match="S256"):
+            session.endpoints()
+    client.close()
