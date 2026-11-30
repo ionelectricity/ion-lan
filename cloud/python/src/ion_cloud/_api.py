@@ -9,13 +9,14 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from . import _decode
 from ._version import __version__
 from .errors import (
     ApiError,
     AuthenticationError,
+    CloudConnectionError,
     ConflictError,
     GroupError,
     GroupModeError,
@@ -51,14 +52,33 @@ COMMAND_MODES = (GroupMode.SCHEDULE, GroupMode.MANUAL_OVERRIDE, GroupMode.MANAGE
 LATEST_WINDOW_AHEAD = 86400.0  # seconds past now that latest_telemetry() looks: device clocks can run ahead
 USER_AGENT = f"ion-cloud-python/{__version__}"
 
+TRANSIENT = (RateLimitError, ServerError, CloudConnectionError)
+"""Errors a wait for the relay rides out: the next read may well succeed."""
+
 TimeArg = Union[datetime, str]
 Telemetry = Union[RelayReading, MeterReading]
 
 
-def base_url(url: str) -> str:
-    if not isinstance(url, str) or not url.startswith(("https://", "http://")):
-        raise ValueError(f"base_url must be an http(s) URL, such as {DEFAULT_BASE_URL!r}, not {url!r}.")
+def _loopback(host: Optional[str]) -> bool:
+    return bool(host) and (
+        host in ("localhost", "::1") or host.startswith("127.") or host.endswith(".localhost")
+    )
+
+
+def secure_url(url: Any, what: str) -> str:
+    """An https URL, or an http one for this computer only: tokens never go out unencrypted."""
+    parts = urlsplit(url) if isinstance(url, str) else None
+    if (
+        parts is None
+        or not parts.hostname
+        or not (parts.scheme == "https" or (parts.scheme == "http" and _loopback(parts.hostname)))
+    ):
+        raise ValueError(f"{what} must be an https URL (http only for localhost), not {url!r}.")
     return url.rstrip("/")
+
+
+def base_url(url: str) -> str:
+    return secure_url(url, "base_url")
 
 
 def timeout_seconds(value: Any, name: str = "timeout") -> float:
@@ -361,7 +381,15 @@ def mode_set(groups: RelayGroups, number: int, mode: GroupMode) -> bool:
     return group is not None and group.mode is mode
 
 
-def describe(groups: RelayGroups, number: int) -> str:
+def describe(groups: Optional[RelayGroups], number: int, failure: Optional[BaseException] = None) -> str:
+    """What the relay last reported about a group, for CommandTimeoutError."""
+    said = "" if failure is None else f" (the last read failed: {failure})"
+    if groups is None:
+        return f"nothing readable{said}"
+    return _describe(groups, number) + said
+
+
+def _describe(groups: RelayGroups, number: int) -> str:
     group = next((g for g in groups.groups if g.group == number), None)
     if group is None:
         return "no such group"

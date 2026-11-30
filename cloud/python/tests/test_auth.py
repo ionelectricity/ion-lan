@@ -339,3 +339,67 @@ async def test_async_sign_in_with_a_plain_browser_function(fake: Any) -> None:
     ) as session:
         await session.sign_in(timeout=10)
         assert session.signed_in
+
+
+def test_two_sessions_share_a_store_with_rotation(fake: Any, tmp_path: Path) -> None:
+    """One session's rotation must not make the other clear the shared file."""
+    fake.control(settings={"rotate_refresh_tokens": True})
+    store = FileTokenStore(tmp_path / "tokens.json")
+    with session_for(fake, store=store) as first:
+        signed = first.sign_in(timeout=10)
+        second = OAuthSession("test-client", issuer=fake.issuer, store=store)
+        assert second.tokens is not None and second.tokens.refresh_token == signed.refresh_token
+        rotated = first.refresh()  # the token second holds in memory is no longer valid
+        second._now = lambda: time.time() + 3570  # second's access token is about to expire
+        token = second()
+        assert token and (tmp_path / "tokens.json").exists()
+        used = [r["form"].get("refresh_token") for r in oauth_log(fake, "token")][-1]
+        assert used == rotated.refresh_token  # second took the rotated token from the store
+        second.close()
+
+
+def test_an_idle_connection_does_not_hold_up_the_sign_in(fake: Any) -> None:
+    import socket
+
+    idle: list = []
+
+    def open_page(url: str) -> None:
+        port = urlsplit(parse_qs(urlsplit(url).query)["redirect_uri"][0]).port
+        idle.append(socket.create_connection(("127.0.0.1", port)))  # a browser's speculative connection
+        browser()(url)
+
+    started = time.monotonic()
+    with session_for(fake, open_browser=open_page) as session:
+        session.sign_in(timeout=10)
+    assert time.monotonic() - started < 3
+    idle[0].close()
+
+
+def test_the_page_says_when_the_state_is_wrong(fake: Any) -> None:
+    answers: list = []
+
+    def open_page(url: str) -> None:
+        location = httpx.get(url).headers["location"]
+        answers.append(httpx.get(location.replace("state=", "state=x")))
+
+    with session_for(fake, open_browser=open_page) as session:
+        with pytest.raises(OAuthError, match="state"):
+            session.sign_in(timeout=10)
+    assert answers[0].status_code == 400 and "Sign-in refused" in answers[0].text
+
+
+def test_revoke_leaves_another_clients_record(fake: Any) -> None:
+    store = MemoryTokenStore()
+    record = {"client_id": "other-client", "access_token": "x", "refresh_token": "y"}
+    store.save(record)
+    with OAuthSession("test-client", issuer=fake.issuer, store=store) as session:
+        session.revoke()
+    assert store.load() == record
+
+
+def test_plain_http_only_for_this_computer() -> None:
+    with pytest.raises(ValueError, match="https"):
+        IonCloud(StaticToken("x"), base_url="http://api.example.com/v4")
+    with pytest.raises(ValueError, match="https"):
+        OAuthSession("x", issuer="http://example.com/pool")
+    IonCloud(StaticToken("x"), base_url="http://localhost:8000/v4").close()

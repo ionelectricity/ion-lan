@@ -162,3 +162,18 @@ def test_update_state_refuses_what_the_relay_never_applies(fake: Any, cloud: Ion
     confirmed = cloud.update_state("smart-relay", RELAY, "relays", {"groups": {"channel_4": "group_1"}})
     assert confirmed == {"groups": {"channel_4": "group_1"}}
     assert patches(fake) == ['{"groups":{"channel_4":"group_1"}}']
+
+
+def test_waiting_rides_out_a_failed_read(fake: Any, cloud: IonCloud) -> None:
+    limited = {"status": 429, "body": {"detail": "Too Many Requests. Please try again later."}}
+    fake.control(
+        settings={"fail_next": [{"pass": True}, {"pass": True}, limited, {"status": 502, "body": {}}]}
+    )
+    groups = cloud.set_group(RELAY, 1, False, wait=True)  # the first two reads after the command fail
+    assert groups is not None and groups.group(1).on is False
+
+
+def test_waiting_times_out_when_every_read_fails(fake: Any, cloud: IonCloud) -> None:
+    fake.control(settings={"rate_limit": 2})  # the read and the command, then nothing
+    with pytest.raises(CommandTimeoutError, match="the last read failed"):
+        cloud.set_group(RELAY, 1, False, wait=True, timeout=0.2)

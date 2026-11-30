@@ -263,7 +263,9 @@ class FakeState:
                 "iot_error": False,  # True: shadow calls answer 502
                 "login_user": "user-1",  # who signs in at /oauth2/authorize
                 "deny_authorize": False,  # True: /oauth2/authorize redirects with error=access_denied
-                "fail_next": [],  # answers given, in order, to the next API requests: {"status", "body", "headers"}
+                # Answers given, in order, to the next API requests: {"status", "body", "headers"},
+                # or {"pass": true} to answer one normally.
+                "fail_next": [],
                 "slow": 0,  # seconds the API waits before answering
             }
             self.static_tokens: Dict[str, str] = {"token-user-1": "user-1", "token-user-2": "user-2"}
@@ -796,7 +798,7 @@ class FakeServer(ThreadingHTTPServer):
             slow = float(self.fake.settings["slow"] or 0)
         if slow:
             time.sleep(slow)
-        if failure is not None:
+        if failure is not None and not failure.get("pass"):  # {"pass": true} lets one request through
             raise HttpError(int(failure["status"]), failure.get("body"), failure.get("headers"))
         routes = [
             (re.compile(r"/([^/]+)/([^/]+)/(telemetry|events)/"), ("GET",), self.rows),

@@ -283,15 +283,22 @@ class IonCloud:
         self, relay: str, number: int, timeout: float, done: Callable[[RelayGroups], bool], what: str
     ) -> RelayGroups:
         deadline = time.monotonic() + timeout
+        last: Optional[RelayGroups] = None
+        failure: Optional[Exception] = None
         while True:
             time.sleep(max(0.0, min(self._poll_interval, deadline - time.monotonic())))
-            groups = self.relay_groups(relay)
-            if done(groups):
-                return groups
+            try:
+                last, failure = self.relay_groups(relay), None
+            except _api.TRANSIENT as exc:  # the command is out: keep reading until the time is up
+                failure = exc
+            else:
+                if done(last):
+                    return last
             if time.monotonic() >= deadline:
                 raise CommandTimeoutError(
                     f"Group {number} of {relay} didn't {what} within {timeout:g} s; it reports "
-                    f"{_api.describe(groups, number)}. The relay may be offline, or it refused the command.",
+                    f"{_api.describe(last, number, failure)}. The relay may be offline, or it refused the "
+                    "command.",
                     relay_id=relay,
                     group=number,
                 )

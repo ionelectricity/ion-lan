@@ -50,6 +50,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
+from ._api import secure_url
 from ._loopback import CallbackServer
 from ._version import __version__
 from .errors import CloudConnectionError, OAuthError, SignInRequiredError
@@ -319,7 +320,7 @@ class _Session:
         self.store: TokenStore = store if store is not None else MemoryTokenStore()
         self.redirect_port = redirect_port
         self.open_browser = open_browser
-        self.issuer = issuer.rstrip("/")
+        self.issuer = secure_url(issuer, "issuer")
         self._overrides = {
             "authorization": authorization_endpoint,
             "token": token_endpoint,
@@ -395,8 +396,23 @@ class _Session:
         self.store.save(record)
 
     def _forget(self) -> None:
+        """Drop the tokens, and clear the store unless it holds another app client's record."""
         self._tokens, self._loaded = None, True
-        self.store.clear()
+        data = self.store.load()
+        if not isinstance(data, Mapping) or (
+            data.get("client_id") in (None, self.client_id) and data.get("issuer") in (None, self.issuer)
+        ):
+            self.store.clear()
+
+    def _stored_instead(self, tokens: Tokens) -> Optional[Tokens]:
+        """Tokens in the store that another session (another program, perhaps the other
+        package) saved after these ones, or None."""
+        stored = self._load()
+        if stored is None or (
+            stored.access_token == tokens.access_token and stored.refresh_token == tokens.refresh_token
+        ):
+            return None
+        return stored
 
     def _expiring(self, tokens: Tokens) -> bool:
         return tokens.expires_at is not None and self._now() >= tokens.expires_at - self.refresh_margin
@@ -451,7 +467,11 @@ class _Session:
             if not isinstance(chosen[key], str) or not chosen[key]:
                 raise OAuthError(f"The sign-in service names no {key} endpoint: pass {key}_endpoint=.")
         revocation = chosen["revocation"] if isinstance(chosen["revocation"], str) else None
-        return Endpoints(authorization=chosen["authorization"], token=chosen["token"], revocation=revocation)
+        return Endpoints(
+            authorization=secure_url(chosen["authorization"], "the authorization endpoint"),
+            token=secure_url(chosen["token"], "the token endpoint"),
+            revocation=None if revocation is None else secure_url(revocation, "the revocation endpoint"),
+        )
 
     def authorization_url(self, endpoints: Endpoints, redirect_uri: str, state: str, challenge: str) -> str:
         """The address the browser opens to sign in."""
@@ -571,9 +591,9 @@ class _Session:
             print(f"Go to this address to sign in to iON:\n{url}", file=sys.stderr, flush=True)
         return None
 
-    def _callback_server(self) -> CallbackServer:
+    def _callback_server(self, state: str) -> CallbackServer:
         try:
-            return CallbackServer(self.redirect_port, REDIRECT_PATH)
+            return CallbackServer(self.redirect_port, REDIRECT_PATH, state)
         except OSError as exc:
             raise OAuthError(str(exc)) from exc
 
@@ -684,7 +704,7 @@ class OAuthSession(_Session):
         seconds = _seconds(timeout, "timeout")
         endpoints = self.endpoints()
         verifier, state = _verifier(), secrets.token_urlsafe(24)
-        with self._callback_server() as server:
+        with self._callback_server(state) as server:
             redirect_uri = server.redirect_uri
             shown = self._show(self.authorization_url(endpoints, redirect_uri, state, _challenge(verifier)))
             if inspect.isawaitable(shown):
@@ -716,23 +736,34 @@ class OAuthSession(_Session):
                 raise SignInRequiredError("There is no refresh token: sign in first.")
             return self._refresh(tokens)
 
-    def _refresh(self, tokens: Tokens) -> Tokens:
-        assert tokens.refresh_token is not None
+    def _refresh(self, tokens: Tokens, retry: bool = True) -> Tokens:
+        stored = self._stored_instead(tokens)
+        if stored is not None:  # another session renewed meanwhile: use its tokens
+            self._tokens = stored
+            if not self._expiring(stored):
+                return stored
+            tokens = stored
+        if not tokens.refresh_token:
+            raise SignInRequiredError(
+                "The access token has expired and there is no refresh token: sign in again."
+            )
         response = self._post(
             self.endpoints().token, {"grant_type": "refresh_token", "refresh_token": tokens.refresh_token}
         )
         try:
             fresh = self._tokens_from(response.status_code, response.content, tokens, "refresh")
         except OAuthError as exc:
-            if exc.error == "invalid_grant":
-                self._forget()
-                raise SignInRequiredError(
-                    "The refresh token was refused (expired or revoked): sign in again.",
-                    error=exc.error,
-                    status=exc.status,
-                    detail=exc.detail,
-                ) from exc
-            raise
+            if exc.error != "invalid_grant":
+                raise
+            if retry and self._stored_instead(tokens) is not None:  # rotated by another session meanwhile
+                return self._refresh(tokens, retry=False)
+            self._forget()
+            raise SignInRequiredError(
+                "The refresh token was refused (expired or revoked): sign in again.",
+                error=exc.error,
+                status=exc.status,
+                detail=exc.detail,
+            ) from exc
         self._keep(fresh)
         log.debug("Renewed the iON access token.")
         return fresh
@@ -753,7 +784,8 @@ class OAuthSession(_Session):
 
     def revoke(self) -> None:
         """Sign out: revoke the refresh token (which ends the access tokens it gave)
-        at the sign-in service, then clear the store."""
+        at the sign-in service, then clear the store. When the sign-in service refuses
+        or can't be reached, the tokens stay, so revoke() can be tried again."""
         with self._lock:
             tokens = self.tokens
             if tokens is not None and tokens.refresh_token:
@@ -857,7 +889,7 @@ class AsyncOAuthSession(_Session):
         seconds = _seconds(timeout, "timeout")
         endpoints = await self.endpoints()
         verifier, state = _verifier(), secrets.token_urlsafe(24)
-        server = self._callback_server()
+        server = self._callback_server(state)
         try:
             redirect_uri = server.redirect_uri
             shown = self._show(self.authorization_url(endpoints, redirect_uri, state, _challenge(verifier)))
@@ -868,7 +900,7 @@ class AsyncOAuthSession(_Session):
                 await asyncio.sleep(0.05)
             params = server.params
         finally:
-            server.close()
+            await asyncio.get_running_loop().run_in_executor(None, server.close)  # off the event loop
         code = self._code(params, state, seconds, redirect_uri)
         form = {
             "grant_type": "authorization_code",
@@ -891,8 +923,17 @@ class AsyncOAuthSession(_Session):
                 raise SignInRequiredError("There is no refresh token: sign in first.")
             return await self._refresh(tokens)
 
-    async def _refresh(self, tokens: Tokens) -> Tokens:
-        assert tokens.refresh_token is not None
+    async def _refresh(self, tokens: Tokens, retry: bool = True) -> Tokens:
+        stored = self._stored_instead(tokens)
+        if stored is not None:  # another session renewed meanwhile: use its tokens
+            self._tokens = stored
+            if not self._expiring(stored):
+                return stored
+            tokens = stored
+        if not tokens.refresh_token:
+            raise SignInRequiredError(
+                "The access token has expired and there is no refresh token: sign in again."
+            )
         endpoints = await self.endpoints()
         response = await self._post(
             endpoints.token, {"grant_type": "refresh_token", "refresh_token": tokens.refresh_token}
@@ -900,15 +941,17 @@ class AsyncOAuthSession(_Session):
         try:
             fresh = self._tokens_from(response.status_code, response.content, tokens, "refresh")
         except OAuthError as exc:
-            if exc.error == "invalid_grant":
-                self._forget()
-                raise SignInRequiredError(
-                    "The refresh token was refused (expired or revoked): sign in again.",
-                    error=exc.error,
-                    status=exc.status,
-                    detail=exc.detail,
-                ) from exc
-            raise
+            if exc.error != "invalid_grant":
+                raise
+            if retry and self._stored_instead(tokens) is not None:  # rotated by another session meanwhile
+                return await self._refresh(tokens, retry=False)
+            self._forget()
+            raise SignInRequiredError(
+                "The refresh token was refused (expired or revoked): sign in again.",
+                error=exc.error,
+                status=exc.status,
+                detail=exc.detail,
+            ) from exc
         self._keep(fresh)
         log.debug("Renewed the iON access token.")
         return fresh
