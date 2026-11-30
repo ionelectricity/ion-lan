@@ -324,3 +324,11 @@ test('the provider must give a string, and the token stays hidden', async () => 
   assert.equal(require('node:util').inspect(token), 'StaticToken(***)');
   assert.equal(JSON.stringify({ token }), '{"token":"StaticToken(***)"}');
 });
+
+test('bad pages', async () => {
+  const repeated = { status: 200, body: { items: [], next_token: 'same' } };
+  await fake.control({ settings: { fail_next: [repeated, repeated] } });
+  await assert.rejects(all(cloud.telemetry('smart-relay', RELAY, START, END)), (e) => e instanceof ApiError && /same next_token twice/.test(e.message));
+  await fake.control({ settings: { fail_next: [{ status: 200, body: { rows: [] } }] } });
+  await assert.rejects(all(cloud.events('smart-relay', RELAY, START, END)), /isn't a page of rows/);
+});

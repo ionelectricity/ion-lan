@@ -69,6 +69,8 @@ test('sign in with PKCE', async () => {
   assert.equal(digest, authorize.code_challenge);
 
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // The Python package writes the same keys, in the same order.
+  assert.deepEqual(Object.keys(saved), ['client_id', 'issuer', 'access_token', 'expires_at', 'refresh_token', 'id_token', 'token_type', 'scope']);
   assert.equal(saved.access_token, tokens.accessToken);
   assert.equal(saved.refresh_token, tokens.refreshToken);
   assert.equal(saved.client_id, 'test-client');

@@ -70,6 +70,16 @@ def test_sign_in_with_pkce(fake: Any, tmp_path: Path) -> None:
     assert digest == authorize["code_challenge"]
 
     saved = json.loads((tmp_path / "tokens.json").read_text())
+    assert list(saved) == [
+        "client_id",
+        "issuer",
+        "access_token",
+        "expires_at",
+        "refresh_token",
+        "id_token",
+        "token_type",
+        "scope",
+    ]  # the JavaScript package writes the same
     assert saved["access_token"] == tokens.access_token and saved["refresh_token"] == tokens.refresh_token
     assert saved["client_id"] == "test-client" and saved["issuer"] == fake.issuer
     assert saved["expires_at"] == pytest.approx(time.time() + 3600, abs=30)

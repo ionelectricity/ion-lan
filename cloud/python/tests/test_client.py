@@ -355,3 +355,13 @@ def test_repr_hides_the_token(fake: Any) -> None:
     assert "secret" not in repr(provider) and repr(provider) == "StaticToken(***)"
     with IonCloud(provider, base_url=fake.base_url) as cloud:
         assert "secret" not in repr(cloud)
+
+
+def test_bad_pages(fake: Any, cloud: IonCloud) -> None:
+    repeated = {"status": 200, "body": {"items": [], "next_token": "same"}}
+    fake.control(settings={"fail_next": [repeated, repeated]})
+    with pytest.raises(ApiError, match="same next_token twice"):
+        list(cloud.telemetry("smart-relay", RELAY, START, END))
+    fake.control(settings={"fail_next": [{"status": 200, "body": {"rows": []}}]})
+    with pytest.raises(ApiError, match="isn't a page of rows"):
+        list(cloud.events("smart-relay", RELAY, START, END))
