@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -187,6 +188,7 @@ def test_state_and_update_state(fake: Any, cloud: IonCloud) -> None:
 
 def test_timetable_upload_and_status(fake: Any, cloud: IonCloud) -> None:
     assert cloud.timetable(RELAY).status == "NO_TIMETABLE_ACTIVE"
+    fake.control(settings={"apply_delay": 0.5})  # the simulated relay downloads for half a second
     content = (
         '{"UTC":[2026,11,30,8,0,0,0],"groupOn":[1,0,0,0]}\n'
         '{"UTC":[2026,11,30,18,0,0,0],"groupOff":[1,0,0,0]}\n'
@@ -202,6 +204,7 @@ def test_timetable_upload_and_status(fake: Any, cloud: IonCloud) -> None:
         status = cloud.timetable(RELAY)
         if status.status == "ACTIVE":
             break
+        time.sleep(0.02)
     assert status.active_filename == "week.ndjson" and status.download_url
     assert status.last_upload == {"otaId": upload.ota_id, "status": "succeeded"}
     stored = cloud.upload_timetable(RELAY, "lan.ndjson", content.encode(), deliver=False)
