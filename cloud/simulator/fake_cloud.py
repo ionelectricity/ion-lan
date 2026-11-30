@@ -552,6 +552,13 @@ def redirect_allowed(uri: str, registered: List[str]) -> bool:
 # ---------------------------------------------------------------------------
 
 
+class Headers(dict):
+    """Request headers, looked up without regard to case as HTTP requires."""
+
+    def get(self, key: str, default: Any = None) -> Any:  # type: ignore[override]
+        return super().get(key.lower(), default)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server: "FakeServer"
@@ -612,7 +619,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         fake: FakeState = self.server.fake
         try:
-            status, answer, headers = self.server.route(method, url.path, query, dict(self.headers), body)
+            headers_in = Headers({k.lower(): v for k, v in self.headers.items()})
+            status, answer, headers = self.server.route(method, url.path, query, headers_in, body)
         except HttpError as error:
             status, answer, headers = error.status, error.body, error.headers
         except Exception as exc:  # what FastAPI answers for an unhandled exception
