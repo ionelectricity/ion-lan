@@ -36,8 +36,9 @@
 //
 // # Errors
 //
-// Every error the package returns is an [*Error], whose kind errors.Is tells
-// apart: errors.Is(err, ionlan.ErrRelayLocked). The kinds are those of the
+// Every error the package returns is an [*Error], except the context's own
+// error when a call's context ends. errors.Is tells the kinds apart:
+// errors.Is(err, ionlan.ErrRelayLocked). The kinds are those of the
 // Python and JavaScript packages (ErrDeviceBusy is their DeviceBusyError), and
 // they nest the same way: a relay that is still starting gives an error that is
 // both ErrDeviceNotReady and ErrDeviceBusy. Arguments that can't be right, such

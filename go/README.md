@@ -49,13 +49,17 @@ The relay serves its API over HTTP or HTTPS, depending on how it was set up. By 
 ca, _ := os.ReadFile("ca.pem")
 certificate, _ := tls.LoadX509KeyPair("client.pem", "client.key")
 
-ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{})                          // HTTP or HTTPS, whichever the relay uses
-ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{Passcode: "01234567"})      // a relay that requires its passcode
-ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{CACertPEM: ca})             // HTTPS, checking the relay's certificate
-ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{CACertPEM: ca,              // HTTPS with a client certificate (mTLS)
-	ClientCertificate: &certificate})
-ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{InsecureSkipVerify: true})  // HTTPS without checking: test benches only
+ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{})                     // HTTP or HTTPS, whichever the relay uses
+ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{Passcode: "01234567"}) // a relay that requires its passcode
+ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{Scheme: "https",       // HTTPS, checking the relay's certificate
+	CACertPEM: ca})
+ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{Scheme: "https",       // HTTPS with a client certificate (mTLS)
+	CACertPEM: ca, ClientCertificate: &certificate})
+ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{Scheme: "https",       // HTTPS without checking: test benches only
+	InsecureSkipVerify: true})
 ```
+
+The TLS settings alone don't make the client use HTTPS. With `Scheme` empty, when nothing on the HTTPS port speaks TLS (it refuses the connection, answers in plain HTTP or drops the handshake), the client asks over plain HTTP, passcode included. Set `Scheme` to `"https"` whenever you give a certificate.
 
 - **Passcode**: the relay's 8-digit passcode, as a string, so leading zeros are kept.
 - **CACertPEM**: the certificate authority that signed the relay's HTTPS certificate, in PEM. The client checks the relay's certificate against it, but not the host name, because the relay is reached by its IP address. Without it, the certificate must be trusted by your computer, and a relay with its factory certificate isn't: the error then says what to set.
@@ -63,7 +67,7 @@ ionlan.NewSmartRelay("192.168.1.50", ionlan.Options{InsecureSkipVerify: true})  
 - **Timeout**: how long to wait for each answer, 10 s by default. **CommandTimeout**: how long the switch methods and `SetMode` wait for the relay to report the change, 10 s by default.
 - **Logger**: where `Events` reports records it skips or that were overwritten before it read them; `*slog.Logger` fits. Nil logs nothing.
 
-Every method that talks to the device takes a `context.Context` first. When the context ends, the method returns at once with the context's error. Only when a context's deadline ends a command's wait for the relay is the error an `ErrCommandTimeout` one, which also matches `context.DeadlineExceeded`.
+Every method that talks to the device takes a `context.Context` first. When the context ends, the method returns at once with the context's error. Only when a context's deadline ends a command's wait for the relay is the error an `ErrCommandTimeout` one, which also matches `context.DeadlineExceeded`. A device that doesn't answer within `Timeout` gives an `ErrDeviceConnection` error, which doesn't match `context.DeadlineExceeded`.
 
 A client keeps one connection and sends one request at a time. It is safe for use by several goroutines. `Close` closes the connection; the client can still be used, and opens a new one.
 
@@ -197,7 +201,7 @@ A `MeterReading` holds what the meter reports: power, current, power factor, the
 
 ## Errors
 
-Every error the package returns is an `*ionlan.Error`. Its kind is one of the `Err` values, which `errors.Is` tells apart, and the kinds nest as the Python and JavaScript classes do:
+Every error the package returns is an `*ionlan.Error`, except the context's own error when a call's context ends. Its kind is one of the `Err` values, which `errors.Is` tells apart, and the kinds nest as the Python and JavaScript classes do:
 
 | Kind | When |
 |---|---|
