@@ -110,7 +110,7 @@ cloud.set_group_mode("HB4-59D9D8", 2, GroupMode.SCHEDULE)     # back on the rela
 - `set_group()` sends `{"group_N": {"relayMode": "manual_override", "relayState": true}}`: the group leaves its schedule or demand-side management and follows commands until another mode is set.
 - `set_group_mode()` sends `{"group_N": {"relayMode": mode}}`, for the four modes a command can set: `schedule`, `manual_override`, `managed` and `unlock`. Any other mode is a `ValueError`.
 - Both read the groups first and refuse, with `GroupModeError`, what the relay would refuse: a locked group (`fault…`, `local_control`) takes only `unlock`, `unlock` is only for a locked group, and a group on the relay's own `timetable` takes no command. A group with no channels is a `GroupError`. Nothing is sent then.
-- With `wait=True`, they read the relay's groups every second until it reports the change, and raise `CommandTimeoutError` after `timeout` seconds (15 by default). The relay answers within about 10 seconds.
+- With `wait=True`, they read the relay's groups every second until it reports the change, and raise `CommandTimeoutError` after `timeout` seconds (15 by default). The relay answers within about 10 seconds. A read that fails meanwhile (429, 5xx, no answer) doesn't stop the wait: the command is already out.
 - The relays shadow can lag behind what the relay does by itself, such as a protection trip; telemetry shows each channel's relay every minute.
 
 `state(type, id, "main" | "relays")` returns a shadow's reported state as sent, and `update_state()` writes a desired state as it is. The main shadows can hold the device's PIN and Wi-Fi name: never show those. For the relays shadow, `update_state()` refuses top-level `channel_N` keys, which the relay never applies, and a `groups` change in the same update as `group_N` commands.
@@ -143,7 +143,7 @@ async with AsyncIonCloud(session) as cloud:
         print(reading.active_power)
 ```
 
-Both clients take `base_url=`, `timeout=` (seconds for each answer, 30 by default) and `http_client=`, an `httpx.Client` (or `httpx.AsyncClient`) to send the requests with, which they don't close.
+Both clients take `base_url=` (an `https://` URL; `http://` only for localhost), `timeout=` (seconds for each answer, 30 by default) and `http_client=`, an `httpx.Client` (or `httpx.AsyncClient`) to send the requests with, which they don't close.
 
 ## Errors
 

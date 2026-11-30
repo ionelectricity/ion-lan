@@ -93,7 +93,7 @@ await cloud.setGroupMode('HB4-59D9D8', 2, 'schedule');           // back on the 
 - `setGroup()` sends `{"group_N": {"relayMode": "manual_override", "relayState": true}}`: the group leaves its schedule or demand-side management and follows commands until another mode is set.
 - `setGroupMode()` sends `{"group_N": {"relayMode": mode}}`, for the four modes a command can set: `'schedule'`, `'manual_override'`, `'managed'` and `'unlock'`. Any other mode is a `RangeError`.
 - Both read the groups first and refuse, with `GroupModeError`, what the relay would refuse: a locked group (`fault…`, `local_control`) takes only `'unlock'`, `'unlock'` is only for a locked group, and a group on the relay's own `timetable` takes no command. A group with no channels is a `GroupError`. Nothing is sent then.
-- With `{ wait: true }`, they read the relay's groups every second until it reports the change, and throw `CommandTimeoutError` after `timeoutSeconds` (15 by default). The relay answers within about 10 seconds.
+- With `{ wait: true }`, they read the relay's groups every second until it reports the change, and throw `CommandTimeoutError` after `timeoutSeconds` (15 by default). The relay answers within about 10 seconds. A read that fails meanwhile (429, 5xx, no answer) doesn't stop the wait: the command is already out.
 - The relays shadow can lag behind what the relay does by itself, such as a protection trip; telemetry shows each channel's relay every minute.
 
 `state(type, id, 'main' | 'relays')` resolves to a shadow's reported state as sent, and `updateState()` writes a desired state as it is. The main shadows can hold the device's PIN and Wi-Fi name: never show those. For the relays shadow, `updateState()` refuses top-level `channel_N` keys, which the relay never applies, and a `groups` change in the same update as `group_N` commands.
@@ -113,7 +113,7 @@ API v4 checks the file as the relay would and refuses a bad one with `InvalidReq
 
 ## Options
 
-`new IonCloud(tokenProvider, { baseUrl, timeoutSeconds, fetch })`: API v4's address, the seconds to wait for each answer (30 by default), and a `fetch` function to send the requests with (the global one by default). `OAuthSession` takes `fetch` and `timeoutSeconds` too.
+`new IonCloud(tokenProvider, { baseUrl, timeoutSeconds, fetch })`: API v4's address (an `https://` URL; `http://` only for localhost), the seconds to wait for each answer (30 by default; in JavaScript it bounds the whole answer), and a `fetch` function to send the requests with (the global one by default). `OAuthSession` takes `fetch` and `timeoutSeconds` too.
 
 ## Errors
 
