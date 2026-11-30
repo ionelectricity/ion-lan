@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ion-modbus"
+dynamic = ["version"]
+description = "Modbus TCP server for the iON Smart Relay and the HANblue meter reader"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Semitrónica" }]
+keywords = ["ion", "smart relay", "hanblue", "modbus", "modbus tcp", "plc", "scada", "energy"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: No Input/Output (Daemon)",
+  "Framework :: AsyncIO",
+  "Intended Audience :: Manufacturing",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Home Automation",
+  "Topic :: System :: Hardware",
+  # Not on PyPI yet, by decision: remove this line when it's time to publish.
+  "Private :: Do Not Upload",
+]
+# ion-lan isn't on PyPI either: install it from a clone of its repository first (see the README).
+# pymodbus changes its server interfaces between minor releases, so it is held to one.
+dependencies = ["ion-lan>=0.2,<0.3", "pymodbus>=3.16,<3.17"]
+
+[project.scripts]
+ion-modbus = "ion_modbus.cli:main"
+
+[project.urls]
+Source = "https://github.com/ionelectricity/ion-modbus"
+Issues = "https://github.com/ionelectricity/ion-modbus/issues"
+
+[dependency-groups]
+dev = ["pytest>=8", "anyio>=4", "ruff>=0.6"]
+
+[tool.hatch.version]
+path = "src/ion_modbus/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ion_modbus"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/ion_modbus", "tests", "docs", "config.example.ini", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
