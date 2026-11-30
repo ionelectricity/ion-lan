@@ -1,0 +1,44 @@
+# Tests the Modbus TCP server in drivers/ion-modbus against the simulator, and lints it, whenever it,
+# the Python package it uses or the simulator changes.
+name: ion-modbus
+
+on:
+  push:
+    paths:
+      - "drivers/ion-modbus/**"
+      - "python/**"
+      - "simulator/**"
+      - ".github/workflows/ion-modbus.yml"
+  pull_request:
+    paths:
+      - "drivers/ion-modbus/**"
+      - "python/**"
+      - "simulator/**"
+      - ".github/workflows/ion-modbus.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python 3.12
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: drivers/ion-modbus
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # ion-lan from this checkout first, so that pip doesn't look for it on PyPI.
+      - run: python -m pip install -e ../../python
+      - run: python -m pip install -e . pytest ruff
+      - run: ruff check .
+      - run: python -m pytest
