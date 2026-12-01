@@ -9,6 +9,7 @@ Status of each part (drivers: build on a part once it says **ready**):
 - Simulator and fixtures with relay groups: ready (commit 5ca42d5). `python3 simulator/ion_sim.py relay --groups 1,1,1,2 [--timetable-overrides] [--not-ready 5]`; `/__sim/control` takes `{"fault": {"2": "overvoltage"}}`, `{"local_control": {"2": true}}`, `{"chip_mode": {"1": "managed_demandcontrol"}}`, `{"groups": [1, 2, 2, 3]}` (see `RelayDevice.control()`).
 - Python package: ready (commit 08142c8; fixes from the review in 56a52da), the whole interface below, stubs included; with the command line (af9e99f) and the review's fixes, 165 tests pass on Python 3.9, 3.11 and 3.12. Install from a clone of this branch: `pip install -e <clone>/python`.
 - JavaScript package: ready (commit 56bea0a; fixes from the review in 56a52da), the same interface in camelCase (`turnOn(groups?, {timeoutSeconds})`, `setMode(mode, groups?, options)` resolving to a reading, `readGroups()`, `reading.group(n)`, `RelayMode.COMMANDABLE`, the stubs and `discover()`); 135 tests pass on Node 18, 20, 22 and 24. Build from a clone of this branch: `cd <clone>/js && npm install && npm run build`.
+- Go module: ready for review (branch `marathon/pip-npm-drivers-go`), the same interface in Go's style in [go/](../go), with nothing outside the standard library: `ionlan.NewSmartRelay(address, ionlan.Options{})`, `TurnOn(ctx, groups...)`, `Switch(ctx, map[int]bool{1: true})`, `SetMode(ctx, mode, groups...)` returning a reading, `Watch` and `Events` as iterators, errors told apart with `errors.Is(err, ionlan.ErrRelayLocked)`, the stubs and `Discover`. With the fixes from its review, 82 tests and the 56 fixture cases pass on Go 1.23 and 1.25 with the race detector, against the simulator. Use it from a clone with a `replace` directive: go/README.md says how.
 - Docs (READMEs, data model, compatibility, this entry): ready.
 
 ### Relay groups
@@ -28,6 +29,15 @@ Status of each part (drivers: build on a part once it says **ready**):
 - Examples: `switch_group.py` and `switch-group.js` replace the channel examples.
 - Python: a small command line, `python -m ion_lan` with `info`, `read`, `watch`, `switch` and `mode`.
 - Test tooling: `make_certs.py` uses the `cryptography` package where the `openssl` command is missing.
+
+### Go module
+
+New: [go/](../go), the package `ionlan` (module `github.com/ion-intelligent-electricity/ion-lan/go`, Go 1.23 or newer). It follows the Python package's rules, and its results encode to the JSON of Python's `to_dict()`, cursors included. In Go's style:
+
+- A context bounds every call. A command waits for the relay for `Options.CommandTimeout` (10 s by default), or until the context's deadline when that comes first; then its `ErrCommandTimeout` error also matches `context.DeadlineExceeded`.
+- `Watch` and `Events` return iterators. They yield the errors that waiting may fix and go on, instead of logging them, so there is no `retry` option: break out of the loop instead.
+- The error kinds are `Err` values that nest as the classes do (`ErrRelayLocked` is also an `ErrRelayMode`); `Error.Groups` names the groups. Arguments that can't be right give `ErrInvalidArgument`, where Python raises `ValueError`.
+- There is no command line, no asyncio twin and no `monitor()`.
 
 ### Removed
 

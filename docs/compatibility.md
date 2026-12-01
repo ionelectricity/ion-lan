@@ -1,10 +1,10 @@
 # Compatibility
 
-How the two packages change between versions, and what stays the same.
+How the packages change between versions, and what stays the same: the Python package, the npm package and the Go module.
 
 ## Versions
 
-Both packages use [semantic versioning](https://semver.org), and carry the same version number: `ion-lan` 0.2.0 and `@ionelectricity/lan` 0.2.0 come out together and support the same devices. Until version 1.0, a minor release (0.3.0) may change the interface, and its release notes ([CHANGELOG.md](CHANGELOG.md)) say how; a patch release (0.2.1) doesn't. From 1.0 on, only a major release changes it.
+The packages use [semantic versioning](https://semver.org), and carry the same version number: `ion-lan` 0.2.0, `@ionelectricity/lan` 0.2.0 and the Go module at 0.2.0 (`ionlan.Version`) come out together and support the same devices. The Go module lives in the folder `go/`, so its versions are tagged `go/v0.2.0`. Until version 1.0, a minor release (0.3.0) may change the interface, and its release notes ([CHANGELOG.md](CHANGELOG.md)) say how; a patch release (0.2.1) doesn't. From 1.0 on, only a major release changes it.
 
 0.2.0 is such a minor release: the relay's firmware replaced its two build variants with relay groups, so commands now name groups instead of channels, and the modes are the firmware's new ones. Nothing was published before it, so it changes the interface without a deprecation period.
 
@@ -14,6 +14,7 @@ The interface is what the packages export: the clients, their methods and option
 
 - In Python, it is the names in `ion_lan.__all__`, imported from `ion_lan` itself.
 - In JavaScript, it is what the package's main entry exports, as its type declarations describe it. Members the declarations mark `private` aren't part of it, and the package's other files can't be imported: its `exports` field allows only the main entry.
+- In Go, it is the exported names of the package `ionlan`. The module's `internal/` packages and its examples aren't part of it.
 
 These aren't part of the interface, and may change in any release:
 
@@ -30,7 +31,7 @@ A minor release may add:
 - values to the fixed sets, such as a new kind of power-quality event, or a mode that the relay reports;
 - methods, and new types of events from `events()`.
 
-Code that reads results should ignore fields it doesn't know. Code that branches on `kind` or `type` should handle values it doesn't know, for example by skipping them. TypeScript code that checks that a `switch` covers every value (with `never`) stops compiling until it handles the new value, which shows where to look.
+Code that reads results should ignore fields it doesn't know. Code that branches on `kind` or `type` should handle values it doesn't know, for example by skipping them. TypeScript code that checks that a `switch` covers every value (with `never`) stops compiling until it handles the new value, which shows where to look. In Go, a type switch over events needs a `default` case for types it doesn't know, and a new field breaks only struct literals written without field names.
 
 A device event that a package version doesn't know yet still comes through: its `kind` is `other`, and `raw_type` (`rawType`) holds the device's own name for it. A mode the relay reports that a package version doesn't know reads as `unknown`, and such a group takes no switch command.
 
@@ -57,6 +58,6 @@ The wire details stay inside the private modules (`_wire.py` and `wire.ts` today
 
 ## Runtimes
 
-The Python package runs on Python 3.9 or newer, with httpx 0.24 or newer, below 1.0. The JavaScript package runs on Node.js 18 or newer and has no dependencies; it doesn't run in a browser.
+The Python package runs on Python 3.9 or newer, with httpx 0.24 or newer, below 1.0. The JavaScript package runs on Node.js 18 or newer and has no dependencies; it doesn't run in a browser. The Go module needs Go 1.23 or newer (its polling methods return iterators) and nothing outside the standard library.
 
 Dropping a runtime version counts as a change to the interface: it comes in a minor release before 1.0, and in a major release after.

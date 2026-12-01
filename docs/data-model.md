@@ -12,6 +12,7 @@ What the Python package `ion-lan` and the npm package `@ionelectricity/lan` retu
 - **Missing values**: `None` in Python, `null` in JavaScript. The tables say "or null" where a value can be missing.
 - **Lists**: tuples in Python, read-only arrays in JavaScript.
 - **Immutability**: Python results are frozen data classes. JavaScript results are plain objects, typed read-only.
+- **Go**: the Go module ([go/](../go)) uses the Python names in Go's CamelCase: `active_power` is `ActivePower`, with `THD` and `ID` in capitals (`VoltageTHD`, `DeviceID`). Times are `time.Time` in UTC and durations `time.Duration`. A missing value is a nil pointer, `""` for `ModeCause` and `ModePending`, and 0 for `HANblueInfo.ReadInterval`. `Locked()` and `Switchable()` are methods. Results are plain structs, and lists are slices.
 
 ## As JSON
 
@@ -23,7 +24,7 @@ What the Python package `ion-lan` and the npm package `@ionelectricity/lan` retu
  "changes": [{"channel": 2, "on": true}], "cursor": {"system": 4, "power_quality": 0}}
 ```
 
-JavaScript writes the same, with `"powerQuality"` in the cursor.
+JavaScript writes the same, with `"powerQuality"` in the cursor. Go's `encoding/json` writes the same keys and values as Python, cursor included.
 
 ## Fixed sets
 
@@ -212,7 +213,7 @@ A position in the relay's two event logs: the next record to read from each. Sav
 
 In Python the cursor is a named tuple: `cursor._asdict()` gives a dict to save as JSON, and `EventCursor(**data)` loads it back. In JavaScript it is a plain object, which `JSON.stringify()` saves and `JSON.parse()` loads. A cursor of zeros starts with the oldest records the relay keeps: up to 4096 system events and 1024 power-quality events.
 
-The two packages spell the second key differently. A cursor saved by one package needs `power_quality` renamed to `powerQuality`, or the other way round, before the other package can load it.
+The two packages spell the second key differently. A cursor saved by one package needs `power_quality` renamed to `powerQuality`, or the other way round, before the other package can load it. The Go module saves and loads it as Python does (`json.Marshal(event.Header().Cursor)`), with `power_quality`.
 
 ## HANblue
 
