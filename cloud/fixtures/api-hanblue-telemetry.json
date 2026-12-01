@@ -1,0 +1,213 @@
+{
+  "cases": [
+    {
+      "name": "three-phase",
+      "description": "A three-phase meter with two tariffs, as API v4 returns it",
+      "item": {
+        "timestamp": "2026-11-01T00:00:00+00:00",
+        "dcp": {
+          "onOff": true
+        },
+        "total": {
+          "activePower": 1234000,
+          "apparentPower": 1500000,
+          "reactivePower": 852000,
+          "activeCurrent": 6500,
+          "powerFactor": 8230,
+          "cumulativeEnergyImported": 123456000,
+          "cumulativeEnergyExported": 1000,
+          "reactiveEnergyImported": 5000,
+          "reactiveEnergyExported": 0
+        },
+        "phases": {
+          "l1": {
+            "voltage": 231200,
+            "activeCurrent": 2100,
+            "activePower": 410000,
+            "powerFactor": 8100
+          },
+          "l2": {
+            "voltage": 230400,
+            "activeCurrent": 2200,
+            "activePower": 420000,
+            "powerFactor": 8200
+          },
+          "l3": {
+            "voltage": 229800,
+            "activeCurrent": 2200,
+            "activePower": 404000,
+            "powerFactor": 8300
+          }
+        },
+        "tariffs": {
+          "activeTariff": 2,
+          "t1": {
+            "imported": 100000000,
+            "exported": 0
+          },
+          "t2": {
+            "imported": 23456000,
+            "exported": 1000
+          }
+        },
+        "id": "A0B1C2D3E4F5"
+      },
+      "expected": {
+        "device_id": "A0B1C2D3E4F5",
+        "time": "2026-11-01T00:00:00.000Z",
+        "supply_on": true,
+        "active_power": 1234.0,
+        "apparent_power": 1500.0,
+        "reactive_power": 852.0,
+        "current": 6.5,
+        "power_factor": 0.823,
+        "energy_imported": 123456.0,
+        "energy_exported": 1.0,
+        "phases": [
+          {
+            "phase": 1,
+            "voltage": 231.2,
+            "current": 2.1,
+            "active_power": 410.0,
+            "power_factor": 0.81
+          },
+          {
+            "phase": 2,
+            "voltage": 230.4,
+            "current": 2.2,
+            "active_power": 420.0,
+            "power_factor": 0.82
+          },
+          {
+            "phase": 3,
+            "voltage": 229.8,
+            "current": 2.2,
+            "active_power": 404.0,
+            "power_factor": 0.83
+          }
+        ],
+        "active_tariff": 2,
+        "tariffs": [
+          {
+            "tariff": 1,
+            "energy_imported": 100000.0,
+            "energy_exported": 0.0
+          },
+          {
+            "tariff": 2,
+            "energy_imported": 23456.0,
+            "energy_exported": 1.0
+          }
+        ],
+        "raw": {
+          "total": {
+            "reactiveEnergyImported": 5000,
+            "reactiveEnergyExported": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "single-phase-exporting",
+      "description": "One phase, exporting, without dcp or reactive values, with unknown keys",
+      "item": {
+        "id": "A0B1C2D3E4F5",
+        "timestamp": "2026-11-01T12:00:00+00:00",
+        "total": {
+          "activePower": -2500000,
+          "apparentPower": 2600000,
+          "activeCurrent": 11300,
+          "powerFactor": 9615,
+          "cumulativeEnergyImported": 4200000000,
+          "cumulativeEnergyExported": 1234567,
+          "frequency": 50000
+        },
+        "phases": {
+          "l1": {
+            "voltage": 230100,
+            "activeCurrent": 11300,
+            "activePower": -2500000
+          }
+        },
+        "tariffs": {
+          "activeTariff": 1,
+          "t1": {
+            "imported": 4200000000
+          }
+        },
+        "gridConditions": {
+          "x": 1
+        }
+      },
+      "expected": {
+        "device_id": "A0B1C2D3E4F5",
+        "time": "2026-11-01T12:00:00.000Z",
+        "supply_on": null,
+        "active_power": -2500.0,
+        "apparent_power": 2600.0,
+        "reactive_power": null,
+        "current": 11.3,
+        "power_factor": 0.9615,
+        "energy_imported": 4200000.0,
+        "energy_exported": 1234.567,
+        "phases": [
+          {
+            "phase": 1,
+            "voltage": 230.1,
+            "current": 11.3,
+            "active_power": -2500.0,
+            "power_factor": null
+          }
+        ],
+        "active_tariff": 1,
+        "tariffs": [
+          {
+            "tariff": 1,
+            "energy_imported": 4200000.0,
+            "energy_exported": null
+          }
+        ],
+        "raw": {
+          "total": {
+            "frequency": 50000
+          },
+          "gridConditions": {
+            "x": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "device-message",
+      "description": "The central's own message, before the cloud: time in Unix seconds, no id",
+      "item": {
+        "time": 1793491260,
+        "dcp": {
+          "onOff": false
+        },
+        "total": {
+          "activePower": 0
+        },
+        "tariffs": {
+          "activeTariff": 3
+        }
+      },
+      "expected": {
+        "device_id": "",
+        "time": "2026-11-01T00:01:00.000Z",
+        "supply_on": false,
+        "active_power": 0.0,
+        "apparent_power": null,
+        "reactive_power": null,
+        "current": null,
+        "power_factor": null,
+        "energy_imported": null,
+        "energy_exported": null,
+        "phases": [],
+        "active_tariff": 3,
+        "tariffs": [],
+        "raw": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "time": 1719000000,
+  "index": 789,
+  "type": "RELAYCHANGED",
+  "group_1": {
+    "old": { "state": false, "mode": "manual_override" },
+    "new": { "state": true, "mode": "manual_override" }
+  },
+  "group_2": {
+    "old": { "state": false, "mode": "manual_override" },
+    "new": { "state": true, "mode": "manual_override" }
+  },
+  "group_3": {
+    "old": { "state": false, "mode": "manual_override" },
+    "new": { "state": false, "mode": "manual_override" }
+  },
+  "group_4": {
+    "old": { "state": false, "mode": "manual_override" },
+    "new": { "state": false, "mode": "manual_override" }
+  }
+}

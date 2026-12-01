@@ -1,0 +1,55 @@
+{
+  "name": "@ionelectricity/cloud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Client for the iON cloud API (API v4): telemetry, events and relay control of iON devices",
+  "license": "MIT",
+  "keywords": [
+    "ion",
+    "smart relay",
+    "energy",
+    "energy meter",
+    "smart meter",
+    "iot",
+    "cloud",
+    "oauth"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ion-intelligent-electricity/ion-lan.git",
+    "directory": "cloud/js"
+  },
+  "bugs": {
+    "url": "https://github.com/ion-intelligent-electricity/ion-lan/issues"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
+    "check-types": "tsc -p test/tsconfig.json",
+    "pretest": "npm run build && npm run check-types",
+    "test": "node --test test/*.test.js",
+    "prepack": "npm run clean && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "typescript": "^5.4.0"
+  }
+}

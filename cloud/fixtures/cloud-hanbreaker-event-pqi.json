@@ -1,0 +1,7 @@
+{
+  "time": 1719000000,
+  "channel_1": [
+    {"index": 100, "type": "DIP", "duration": 120, "value": 85.50, "dvss": 12.30},
+    {"index": 101, "type": "DIP", "duration": 80, "value": 90.00, "dvss": 10.00}
+  ]
+}
