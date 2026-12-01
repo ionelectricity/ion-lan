@@ -1,4 +1,4 @@
-"""The iON Smart Relay: four monitored circuits, each with a relay."""
+"""The iON Smart Relay: four monitored circuits whose relays switch in relay groups."""
 
 from __future__ import annotations
 
@@ -6,52 +6,109 @@ import asyncio
 import dataclasses
 import time
 from datetime import datetime
-from typing import Any, AsyncIterator, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, AsyncIterator, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
-from . import _decode, _v1
+from . import _decode, _wire
 from ._client import AsyncClient
 from ._polling import TRANSIENT, Outage, Schedule, check_interval
 from ._polling import log as _log
 from ._transport import DEFAULT_TIMEOUT, CertSource, Transport
 from .errors import (
-    ChannelError,
     CommandTimeoutError,
     DeviceBusyError,
     DeviceError,
+    GroupError,
     NoDataError,
-    TimetableModeError,
+    NotSupportedError,
+    RelayLockedError,
+    RelayModeError,
 )
-from .models import EventCursor, RelayEvent, RelayHarmonics, RelayInfo, RelayMode, RelayReading, RelayVariant
+from .models import (
+    EventCursor,
+    RelayEvent,
+    RelayGroup,
+    RelayHarmonics,
+    RelayInfo,
+    RelayMode,
+    RelayReading,
+    pick_group,
+)
 
 __all__ = ["AsyncSmartRelay"]
 
-CHANNELS = (1, 2, 3, 4)
-COMMAND_TIMEOUT = 10.0  # seconds a switch command may take before CommandTimeoutError
+GROUPS = (1, 2, 3, 4)
+COMMAND_TIMEOUT = 10.0  # seconds a command may take; the relay itself gives up after 10 s
 MODE_CHANGE_GAP = 3.0  # seconds the relay needs between a mode change and a switch command
 MIN_INTERVAL = 3.0  # seconds: the relay refreshes its measurements every 3 s
-_CONFIRM_INTERVAL = 1.0  # seconds between readings while waiting for relays to move
+GROUP_MAP_MAX_AGE = 60.0  # seconds before the group map is read again, unless the groups change
+_CONFIRM_INTERVAL = 1.0  # seconds between checks while waiting for the relays or a mode
 _EVENT_BATCH = 16  # records read ahead from each log
-_LOGS = (_v1.SYSTEM_LOG, _v1.POWER_QUALITY_LOG)
-_LOG_NAMES = {_v1.SYSTEM_LOG: "system event log", _v1.POWER_QUALITY_LOG: "power-quality log"}
+_LOGS = (_wire.SYSTEM_LOG, _wire.POWER_QUALITY_LOG)
+_LOG_NAMES = {_wire.SYSTEM_LOG: "system event log", _wire.POWER_QUALITY_LOG: "power-quality log"}
 _WHY_3S = "the relay refreshes its data every 3 s"
+# Firmware issue #104 asks for these over the LAN (marked UNPLANNED); until the firmware
+# offers them, the methods that will use them raise NotSupportedError.
+NOT_SUPPORTED = "The relay's firmware doesn't offer this over the local network yet."
+_RELEASE = "set_mode(RelayMode.MANUAL_OVERRIDE, {})"
+_WHY_LOCKED = {
+    RelayMode.FAULT: "a protection tripped",
+    RelayMode.LOCAL_CONTROL: "it was switched by hand on the panel",
+}
 
 
-def _channels(channels: Tuple[Any, ...], variant: RelayVariant) -> Tuple[int, ...]:
-    """The channels a command applies to: all four when none are given."""
-    for channel in channels:
-        if isinstance(channel, bool) or not isinstance(channel, int) or channel not in CHANNELS:
-            raise ChannelError(f"There is no channel {channel!r}: channels are numbered 1 to 4.")
-    chosen = tuple(dict.fromkeys(channels))  # without repeats, in order
-    if not chosen or set(chosen) == set(CHANNELS):
-        return CHANNELS
-    if variant is RelayVariant.THREE_PHASE:
-        raise ChannelError("A three-phase relay switches all its channels together: give no channels.")
-    return chosen
+def _numbers(groups: Iterable[Any]) -> Tuple[int, ...]:
+    """Group numbers as given, without repeats, or GroupError for one that can't be a group."""
+    for group in groups:
+        if isinstance(group, bool) or not isinstance(group, int) or group not in GROUPS:
+            raise GroupError(f"There is no group {group!r}: groups are numbered 1 to 4.")
+    return tuple(dict.fromkeys(groups))
 
 
-def _names(channels: Tuple[int, ...]) -> str:
-    plural = "s" if len(channels) > 1 else ""
-    return f"Channel{plural} " + ", ".join(str(c) for c in channels)
+def _check_timeout(timeout: Any) -> float:
+    """The timeout of a command, or ValueError before anything is sent."""
+    number = isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
+    if not number or not 0 < timeout < float("inf"):  # also refuses NaN
+        raise ValueError(f"timeout must be a positive number of seconds, not {timeout!r}.")
+    return float(timeout)
+
+
+def _join(items: List[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _mode_name(group: RelayGroup) -> str:
+    return f"{group.mode.value}_{group.mode_cause}" if group.mode_cause else group.mode.value
+
+
+def _listing(groups: Iterable[RelayGroup]) -> str:
+    """ "group 2 (fault_overvoltage) and group 3 (local_control)" """
+    return _join([f"group {g.group} ({_mode_name(g)})" for g in groups])
+
+
+def _numbers_text(numbers: Iterable[int]) -> str:
+    return ", ".join(str(n) for n in numbers)
+
+
+def _names(numbers: Tuple[int, ...]) -> str:
+    """ "Group 2" or "Groups 1, 3" """
+    return f"Group{'s' if len(numbers) > 1 else ''} {_numbers_text(numbers)}"
+
+
+def _locked_error(locked: List[RelayGroup]) -> RelayLockedError:
+    numbers = tuple(g.group for g in locked)
+    why = _join([f"group {g.group} is locked because {_WHY_LOCKED.get(g.mode, 'the relay holds it')} "
+                 f"({_mode_name(g)})" for g in locked])
+    message = (
+        f"{why[0].upper()}{why[1:]}. A locked group takes no command until it is released with "
+        f"{_RELEASE.format(_numbers_text(numbers))}, which puts it in manual override."
+    )
+    return RelayLockedError(message, numbers)
+
+
+def _existing(current: Tuple[RelayGroup, ...], numbers: Tuple[int, ...]) -> Dict[int, RelayGroup]:
+    """The groups asked for (all of them when none are), or GroupError for one that doesn't exist."""
+    chosen = numbers or tuple(g.group for g in current)
+    return {n: pick_group(current, n) for n in chosen}
 
 
 class AsyncSmartRelay(AsyncClient):
@@ -62,6 +119,11 @@ class AsyncSmartRelay(AsyncClient):
         async with AsyncSmartRelay("192.168.1.50") as relay:
             reading = await relay.read()
             print(reading.channel(1).active_power, "W")
+
+    The relay measures four channels. Their relays switch in relay groups: each
+    channel is in one group, the channels of a group switch together, and each
+    group has a mode (see RelayMode). Commands address groups; measurements
+    come per channel.
 
     Args:
         host: The relay's IP address, such as "192.168.1.50", optionally with a
@@ -103,115 +165,182 @@ class AsyncSmartRelay(AsyncClient):
                 client_cert=client_cert, client_key=client_key, timeout=timeout,
             )
         )
-        self._variant: Optional[RelayVariant] = None
+        self._group_map: Optional[Tuple[int, ...]] = None  # the group of each channel
+        self._group_map_at = 0.0  # time.monotonic() when it was read
         self._mode_changed_at: Optional[float] = None  # time.monotonic() of the last mode change
         self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._command_lock: Optional[asyncio.Lock] = None
         self._confirm_interval = _CONFIRM_INTERVAL
         self._mode_change_gap = MODE_CHANGE_GAP
+        self._group_map_max_age = GROUP_MAP_MAX_AGE
         self._min_interval = MIN_INTERVAL
         self._record_retry_delay = 0.2  # seconds before trying an unreadable event record again
 
-    async def variant(self) -> RelayVariant:
-        """Four single-phase channels or three-phase. Asked once, then remembered."""
-        if self._variant is None:
-            self._variant = _decode.relay_variant(await self._request(_v1.DEVICE_INFO))
-        return self._variant
-
     async def info(self) -> RelayInfo:
-        """The relay's serial number, variant, firmware version and clock."""
-        device_info = await self._request(_v1.DEVICE_INFO)
-        info = _decode.relay_info(device_info, await self._request(_v1.INFO_PAGE))
-        self._variant = info.variant
-        return info
+        """The relay's serial number, firmware versions, network interfaces and clock."""
+        device_info = await self._request(_wire.DEVICE_INFO)
+        return _decode.relay_info(device_info, await self._request(_wire.INFO_PAGE))
 
     async def read(self) -> RelayReading:
-        """The live measurements of all four channels and the state of each relay.
+        """The live measurements of the four channels, and the state and mode of each
+        relay group.
 
-        The relay refreshes them every 3 seconds, so reading more often returns
-        the same values.
+        The relay refreshes its measurements every 3 seconds, so reading more
+        often returns the same values.
         """
-        variant = await self.variant()
-        return _decode.relay_reading(await self._request(_v1.LIVE_PAGE), variant)
+        page = await self._request(_wire.LIVE_PAGE)
+        groups, relays, modes = await self._group_state()
+        return _decode.relay_reading(page, groups, relays, modes)
+
+    async def read_groups(self) -> Tuple[RelayGroup, ...]:
+        """The relay groups that exist, with their state and mode, without the
+        measurements: quicker than read()."""
+        groups, relays, modes = await self._group_state()
+        return _decode.relay_groups(groups, relays, modes)
 
     async def read_harmonics(self) -> RelayHarmonics:
         """The spectrum of each channel's voltage and current: the DC component
         and harmonics 1 to 50, as magnitudes on the relay's own scale (see
         ChannelHarmonics)."""
-        return _decode.relay_harmonics(await self._request(_v1.HARMONICS_PAGE))
+        return _decode.relay_harmonics(await self._request(_wire.HARMONICS_PAGE))
 
-    async def turn_on(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
-        """Switch relays on, and wait until the relay reports them on.
+    async def _channel_groups(self, refresh: bool = False) -> Tuple[int, ...]:
+        """The group of each channel. The map changes only when an installer regroups the
+        channels, so it is kept, and read again every minute or when the groups change."""
+        now = time.monotonic()
+        cached = self._group_map
+        if refresh or cached is None or now - self._group_map_at >= self._group_map_max_age:
+            try:
+                fresh = _decode.group_map(await self._request(_wire.GROUP_MAP))
+            except (DeviceBusyError, NoDataError) as exc:
+                if refresh or cached is None:
+                    raise
+                # The relay reads the map from its measuring chip, which can be busy: keep the one
+                # it gave before, and ask again on the next reading.
+                _log.debug("%s: kept the group map, which couldn't be read again: %s", self.host, exc)
+                return cached
+            self._group_map, self._group_map_at = fresh, now
+            return fresh
+        return cached
+
+    async def _group_state(self) -> Tuple[Tuple[int, ...], Any, Any]:
+        """The group map, the relays' states and the groups' modes."""
+        groups = await self._channel_groups()
+        relays = await self._request(_wire.RELAYS)
+        modes = await self._request(_wire.MODES)
+        if not _decode.answers_agree(groups, relays, modes):  # regrouped since the map was read
+            groups = await self._channel_groups(refresh=True)
+            relays = await self._request(_wire.RELAYS)  # read with the new map, so the three agree
+            modes = await self._request(_wire.MODES)
+        return groups, relays, modes
+
+    async def turn_on(self, *groups: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
+        """Switch relay groups on, and wait until the relay reports them on.
 
         Args:
-            channels: The channels to switch, 1 to 4; none for all four. A
-                three-phase relay switches all its channels together, so give it none.
+            groups: The groups to switch, 1 to 4; none for every group. So
+                turn_on(*chosen) switches every group when `chosen` is empty:
+                check a list you built before passing it.
             timeout: Seconds to wait for the relays to move.
 
         Returns:
-            The first reading that shows the change.
+            A reading taken once the relay reports the change.
 
         Raises:
-            TimetableModeError: A channel follows its timetable, so the relay
-                would ignore the command. Nothing is sent. Use set_mode() first.
+            GroupError: A group that doesn't exist. Nothing is sent.
+            RelayLockedError: A group is locked (a protection trip, or a switch
+                on the panel). Nothing is sent. Release it with
+                set_mode(RelayMode.MANUAL_OVERRIDE, group).
+            RelayModeError: A group's mode doesn't take switch commands (its
+                schedule or demand management drives it). Nothing is sent.
+                Use set_mode(RelayMode.MANUAL_OVERRIDE, group) first.
             CommandTimeoutError: The relays didn't move in time. The relay keeps
-                trying; a protection trip can also keep a relay from switching.
-        """
-        variant = await self.variant()
-        return await self._switch({c: True for c in _channels(channels, variant)}, timeout)
+                the command and may still carry it out.
 
-    async def turn_off(self, *channels: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
-        """Switch relays off, and wait until the relay reports them off. See turn_on()."""
-        variant = await self.variant()
-        return await self._switch({c: False for c in _channels(channels, variant)}, timeout)
+        A command sent while another one is still moving a group the other way
+        waits for that one to finish first, within the same timeout.
+        """
+        numbers, seconds = _numbers(groups), _check_timeout(timeout)
+        return await self._switch(lambda current: {n: True for n in _existing(current, numbers)}, seconds)
+
+    async def turn_off(self, *groups: int, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
+        """Switch relay groups off (none given: every group), and wait until the relay
+        reports them off. See turn_on()."""
+        numbers, seconds = _numbers(groups), _check_timeout(timeout)
+        return await self._switch(lambda current: {n: False for n in _existing(current, numbers)}, seconds)
 
     async def switch(self, states: Mapping[int, bool], *, timeout: float = COMMAND_TIMEOUT) -> RelayReading:
-        """Switch several relays at once, some on and some off: switch({1: True, 4: False}).
-
-        For four-channel relays; a three-phase relay takes turn_on() and turn_off().
-        Waits until the relay reports every change. See turn_on().
-        """
+        """Switch several groups at once, some on and some off: switch({1: True, 2: False}).
+        Waits until the relay reports every change. See turn_on()."""
         if not isinstance(states, Mapping) or not states:
-            raise ChannelError("Give the channels to switch and their states, such as {1: True, 4: False}.")
-        for channel, on in states.items():
+            raise GroupError("Give the groups to switch and their states, such as {1: True, 2: False}.")
+        for group, on in states.items():
             if not isinstance(on, bool):
-                raise TypeError(f"The state of channel {channel!r} must be True or False, not {on!r}.")
-        if await self.variant() is RelayVariant.THREE_PHASE:
-            message = "A three-phase relay switches all its channels at once: use turn_on() or turn_off()."
-            raise ChannelError(message)
-        chosen = _channels(tuple(states), RelayVariant.FOUR_SINGLE_PHASE)
-        return await self._switch({c: states[c] for c in chosen}, timeout)
+                raise TypeError(f"The state of group {group!r} must be True or False, not {on!r}.")
+        numbers, seconds = _numbers(states), _check_timeout(timeout)
 
-    async def set_mode(self, mode: Union[RelayMode, str], *channels: int) -> None:
-        """Choose what controls the relays: their timetable, or switch commands (manual).
+        def targets(current: Tuple[RelayGroup, ...]) -> Dict[int, bool]:
+            _existing(current, numbers)
+            return {n: states[n] for n in numbers}
 
-        A channel that follows its timetable ignores turn_on(), turn_off() and
-        switch(), so put it in manual mode first::
+        return await self._switch(targets, seconds)
 
-            await relay.set_mode(RelayMode.MANUAL, 2)
+    async def set_mode(
+        self, mode: Union[RelayMode, str], *groups: int, timeout: float = COMMAND_TIMEOUT
+    ) -> RelayReading:
+        """Choose what drives relay groups: their schedule, switch commands (manual
+        override) or demand management.
+
+        A group on its schedule or under demand management ignores turn_on(),
+        turn_off() and switch(), so put it in manual override first::
+
+            await relay.set_mode(RelayMode.MANUAL_OVERRIDE, 2)
             await relay.turn_on(2)
 
         The relay needs 3 seconds between a mode change and a switch command,
-        so turn_on() waits for the rest of them. Back on its timetable, a
-        channel returns to the timetable's state.
+        so turn_on() waits for the rest of them. MANUAL_OVERRIDE also releases a
+        locked group (a protection trip, or a switch on the panel), and is the
+        only mode a locked group takes.
 
         Args:
-            mode: RelayMode.MANUAL or RelayMode.TIMETABLE, or "manual" or "timetable".
-            channels: 1 to 4; none for all four. Give a three-phase relay none.
+            mode: RelayMode.SCHEDULE, RelayMode.MANUAL_OVERRIDE or RelayMode.MANAGED,
+                or their names ("schedule", "manual_override", "managed").
+            groups: 1 to 4; none for every group.
+            timeout: Seconds to wait for the relay to report the new mode.
+
+        Returns:
+            A reading taken once every group has the mode (managed counts with
+            any cause). When they all have it already, nothing is sent.
+
+        Raises:
+            ValueError: A mode set_mode() can't choose. GroupError: a group that
+            doesn't exist. RelayLockedError: a locked group and a mode other than
+            MANUAL_OVERRIDE. RelayModeError: the relay refused the change, with
+            its reason (another mode change still under way, for example).
+            CommandTimeoutError: a group didn't get there in time.
         """
-        manual = RelayMode(mode) is RelayMode.MANUAL
-        chosen = _channels(channels, await self.variant())
+        wanted = _commandable(mode)
+        numbers, timeout = _numbers(groups), _check_timeout(timeout)
         async with self._lock():
-            current = await self.read()
-            wanted = RelayMode.MANUAL if manual else RelayMode.TIMETABLE
-            if all(current.channel(c).mode is wanted for c in chosen):
-                return  # nothing to change, so no pause before the next switch command
-            answer = await self._request(_v1.set_modes({c: manual for c in chosen}))
+            current = await self.read_groups()
+            chosen = _existing(current, numbers)
+            locked = [g for g in chosen.values() if g.locked]
+            if locked and wanted is not RelayMode.MANUAL_OVERRIDE:
+                raise _locked_error(locked)
+            todo = tuple(n for n, g in chosen.items() if g.mode is not wanted or g.mode_pending is not None)
+            if not todo:
+                return await self.read()  # nothing to change, so no pause before the next switch command
+            try:
+                answer = await self._request(_wire.set_modes({n: wanted.value for n in todo}))
+            except DeviceError as exc:
+                reason = _wire.refusal(exc)
+                if reason is None:
+                    raise
+                message = f"The relay refused the mode {wanted.value} for {_names(todo).lower()}: {reason}."
+                raise RelayModeError(message, todo) from None
             self._mode_changed_at = time.monotonic()
-            reported = _v1.manual_modes(answer)
-            refused = tuple(c for c in chosen if reported[c - 1] is not None and reported[c - 1] != manual)
-            if refused:
-                raise DeviceError(f"{_names(refused)}: the relay didn't take the mode {wanted.value}.")
+            await self._confirm_modes(todo, wanted, answer, timeout)
+            return await self.read()
 
     def _lock(self) -> asyncio.Lock:
         """One command at a time, so commands and their confirmations don't interleave."""
@@ -220,40 +349,133 @@ class AsyncSmartRelay(AsyncClient):
             self._lock_loop, self._command_lock = loop, asyncio.Lock()
         return self._command_lock
 
-    async def _switch(self, targets: Dict[int, bool], timeout: float) -> RelayReading:
+    async def _switch(
+        self, pick: Callable[[Tuple[RelayGroup, ...]], Dict[int, bool]], timeout: float
+    ) -> RelayReading:
         async with self._lock():
-            reading = await self.read()
-            following = tuple(c for c in targets if reading.channel(c).mode is RelayMode.TIMETABLE)
-            if following:
-                raise TimetableModeError(following)
+            current = await self.read_groups()
+            targets = pick(current)
+            chosen = [pick_group(current, n) for n in targets]
+            locked = [g for g in chosen if g.locked]
+            if locked:
+                raise _locked_error(locked)
+            changing = [g for g in chosen if g.mode_pending is not None]
+            if changing:
+                listed = _join([f"group {g.group} (to {g.mode_pending})" for g in changing])
+                raise RelayModeError(
+                    f"A mode change is still under way for {listed}, so the relay can't take a switch "
+                    "command for it yet. Wait for set_mode() to return, or until mode_pending is None.",
+                    tuple(g.group for g in changing),
+                )
+            refused = [g for g in chosen if not g.switchable]
+            if refused:
+                numbers = _numbers_text(g.group for g in refused)
+                pronoun = "them" if len(refused) > 1 else "it"
+                raise RelayModeError(
+                    f"The relay would ignore a switch command for {_listing(refused)}: it switches only "
+                    f"groups in manual override. Put {pronoun} in manual override first: "
+                    f"set_mode(RelayMode.MANUAL_OVERRIDE, {numbers}).",
+                    tuple(g.group for g in refused),
+                )
+            deadline = time.monotonic() + timeout
+            opposite = tuple(g.group for g in chosen if g.pending not in (None, targets[g.group]))
+            if opposite:
+                # The relay answers a command for relays already in that state with "done", and
+                # leaves an earlier command for the other state in force: wait for that one first.
+                await self._wait_for_pending(opposite, deadline, timeout)
             if self._mode_changed_at is not None:  # the relay's rule: a pause after a mode change
                 remaining = self._mode_changed_at + self._mode_change_gap - time.monotonic()
                 if remaining > 0:
                     await asyncio.sleep(remaining)
-            for on in (True, False):  # the relay takes one command for "on" and another for "off"
-                channels = [c for c, wanted in targets.items() if wanted is on]
-                if channels:
-                    await self._request(_v1.switch(channels, on))
-            return await self._confirm(targets, timeout)
+            answer = await self._request(_wire.switch(targets))
+            await self._confirm_switch(targets, answer, deadline, timeout)
+            return await self.read()
 
-    async def _confirm(self, targets: Dict[int, bool], timeout: float) -> RelayReading:
-        """Read until every targeted relay is in its new state, or the time is up."""
-        deadline = time.monotonic() + timeout
+    async def _wait_for_pending(self, groups: Tuple[int, ...], deadline: float, timeout: float) -> None:
+        """Wait until no command is pending for these groups, or CommandTimeoutError."""
         while True:
-            reading = await self.read()
-            pending = tuple(c for c, on in targets.items() if reading.channel(c).relay_on is not on)
-            if not pending:
-                return reading
+            await asyncio.sleep(self._confirm_interval)
+            _reported, desired = _decode.relay_states(await self._request(_wire.RELAYS))
+            busy = tuple(n for n in groups if desired.get(n) is not None)
+            if not busy:
+                return
             if time.monotonic() + self._confirm_interval > deadline:
-                states = {targets[c] for c in pending}
+                raise CommandTimeoutError(
+                    f"{_names(busy)} still had another switch command under way after {timeout:g} s, so "
+                    "nothing was sent. read() shows the groups' states.",
+                    busy,
+                )
+
+    async def _confirm_switch(
+        self, targets: Dict[int, bool], answer: Any, deadline: float, timeout: float
+    ) -> None:
+        """Check the relays' states until every group reports its target and no command
+        is pending, or the time is up."""
+        while True:
+            reported, desired = _decode.relay_states(answer)
+            waiting = tuple(
+                n for n, on in targets.items() if reported.get(n) is not on or desired.get(n) is not None
+            )
+            if not waiting:
+                return
+            if time.monotonic() + self._confirm_interval > deadline:
+                states = {targets[n] for n in waiting}
                 how = f" {'on' if states.pop() else 'off'}" if len(states) == 1 else ""
                 raise CommandTimeoutError(
-                    f"{_names(pending)} didn't switch{how} within {timeout:g} s. The relay keeps "
-                    "trying, and read() shows when it succeeds. A protection trip can also keep a relay "
-                    "from switching.",
-                    pending,
+                    f"{_names(waiting)} didn't switch{how} within {timeout:g} s. The relay keeps the command "
+                    "and may still carry it out; read() shows the groups' states. A protection trip or a "
+                    "switch on the panel can keep relays from switching.",
+                    waiting,
                 )
             await asyncio.sleep(self._confirm_interval)
+            answer = await self._request(_wire.RELAYS)
+
+    async def _confirm_modes(
+        self, todo: Tuple[int, ...], wanted: RelayMode, answer: Any, timeout: float
+    ) -> None:
+        """Check the groups' modes until each has the mode, with no change under way."""
+        deadline = time.monotonic() + timeout
+        while True:
+            modes = _decode.group_modes(answer)
+            waiting = tuple(
+                n for n in todo if n not in modes or modes[n][0] is not wanted or modes[n][2] is not None
+            )
+            if not waiting:
+                return
+            if time.monotonic() + self._confirm_interval > deadline:
+                raise CommandTimeoutError(
+                    f"{_names(waiting)} didn't reach the mode {wanted.value} within {timeout:g} s. "
+                    "read() shows the groups' modes.",
+                    waiting,
+                )
+            await asyncio.sleep(self._confirm_interval)
+            answer = await self._request(_wire.MODES)
+
+    # UNPLANNED: the relay's firmware doesn't offer these over the LAN yet (firmware issue #104).
+
+    async def upload_https_certificate(
+        self, cert: CertSource, key: CertSource, ca: Optional[CertSource] = None
+    ) -> None:
+        """Give the relay its own HTTPS certificate and key, and optionally the CA it
+        should trust for client certificates. Not available yet: raises NotSupportedError."""
+        raise NotSupportedError(NOT_SUPPORTED)
+
+    async def https_certificate(self) -> Any:
+        """What the relay's HTTPS certificate is (subject, issuer, validity). Not
+        available yet: raises NotSupportedError."""
+        raise NotSupportedError(NOT_SUPPORTED)
+
+    async def reset_https_certificate(self) -> None:
+        """Put back the relay's factory HTTPS certificate. Not available yet: raises
+        NotSupportedError."""
+        raise NotSupportedError(NOT_SUPPORTED)
+
+    async def upload_mqtt_certificate(
+        self, cert: CertSource, key: CertSource, ca: Optional[CertSource] = None
+    ) -> None:
+        """Give the relay a client certificate for an MQTT broker of your own (MQTTS).
+        Not available yet: raises NotSupportedError."""
+        raise NotSupportedError(NOT_SUPPORTED)
 
     def watch(self, interval: float = MIN_INTERVAL, *, retry: bool = True) -> AsyncIterator[RelayReading]:
         """Yield a reading every `interval` seconds, for as long as the loop runs::
@@ -326,7 +548,7 @@ class AsyncSmartRelay(AsyncClient):
         position: Optional[Dict[str, int]] = None if start is None else dict(zip(_LOGS, start))
         while True:
             try:
-                counts = _v1.record_counts(await self._request(_v1.INFO_PAGE))
+                counts = _wire.record_counts(await self._request(_wire.INFO_PAGE))
                 if position is None:
                     position = dict(counts)  # begin at the end of each log: events from now on
                 for log in _LOGS:
@@ -375,12 +597,12 @@ class AsyncSmartRelay(AsyncClient):
             if attempt:
                 await asyncio.sleep(self._record_retry_delay * attempt)
             try:
-                answer = await self._request(_v1.read_record(log, index))
+                answer = await self._request(_wire.read_record(log, index))
             except NoDataError as exc:
                 problem = exc
                 continue
             except DeviceError as exc:
-                if _v1.record_fault(exc) is None:
+                if _wire.record_fault(exc) is None:
                     raise  # such as a firmware without this request: waiting won't help
                 problem = exc
                 continue
@@ -389,12 +611,25 @@ class AsyncSmartRelay(AsyncClient):
             except DeviceError as exc:  # the same record decodes the same way: no point reading it again
                 problem = exc
                 break
-        if isinstance(problem, DeviceError) and _v1.record_fault(problem) == "unanswered":
+        if isinstance(problem, DeviceError) and _wire.record_fault(problem) == "unanswered":
             message = f"The relay couldn't read record {index} of its {name} just now."
             raise DeviceBusyError(message) from problem
         skipped = "%s: skipped record %d of the %s, which can't be read: %s"
         _log.warning(skipped, self.host, index, name, problem)
         return None
+
+
+def _commandable(mode: Any) -> RelayMode:
+    """The mode set_mode() was given, or ValueError when it isn't one it can choose."""
+    try:
+        wanted = RelayMode(mode)
+    except ValueError:
+        wanted = None
+    if wanted not in RelayMode.COMMANDABLE:
+        names = ", ".join(m.value for m in RelayMode.COMMANDABLE)
+        reported_only = " (the relay only reports it)" if wanted is not None else ""
+        raise ValueError(f"set_mode() takes {names}, not {mode!r}{reported_only}.")
+    return wanted
 
 
 def _as_cursor(start: Any) -> EventCursor:
@@ -407,7 +642,7 @@ def _as_cursor(start: Any) -> EventCursor:
 
 def _resume_point(host: str, log: str, position: int, count: int) -> int:
     """Where to read a log from: `position`, unless those records are gone or the log is shorter."""
-    oldest = max(0, count - _v1.LOG_SIZE[log])  # the logs are circular: older records are overwritten
+    oldest = max(0, count - _wire.LOG_SIZE[log])  # the logs are circular: older records are overwritten
     name = _LOG_NAMES[log]
     if position > count:
         _log.warning(

@@ -40,6 +40,7 @@ async def test_reading_and_info(simulate: Simulate) -> None:
     async with connect(simulate(ion_sim.HANblueDevice(phases=3))) as hanblue:
         reading = await hanblue.read()
         assert [p.phase for p in reading.phases] == [1, 2, 3]
+        assert [p.power_factor for p in reading.phases] == [0.93, 0.93, 0.93]
         assert reading.supply_on is True and reading.time is not None
         assert reading.active_power is not None and reading.active_power > 0
         assert reading.energy_imported is not None and reading.energy_imported > 4_000_000  # Wh

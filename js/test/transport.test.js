@@ -43,7 +43,7 @@ async function rejectsWith(promise, ErrorClass, pattern) {
 test('plain HTTP', async (t) => {
   const sim = await device(t);
   const transport = connect(t, HOST, { port: sim.port, https: false });
-  assert.equal((await transport.request(...INFO)).deviceMode, '4F');
+  assert.equal((await transport.request(...INFO)).fwVersion, '2.3.0');
   assert.equal(transport.url, `http://${HOST}:${sim.port}`);
 });
 
@@ -78,7 +78,7 @@ test('an untrusted certificate is an error, not a reason to fall back to HTTP', 
 test('verification can be turned off', async (t) => {
   const sim = await device(t, { tls: true });
   const transport = connect(t, HOST, { port: sim.port, verify: false });
-  assert.equal((await transport.request(...INFO)).deviceMode, '4F');
+  assert.equal((await transport.request(...INFO)).fwVersion, '2.3.0');
 });
 
 test('HTTPS required, but the device serves plain HTTP', async (t) => {
@@ -184,7 +184,7 @@ test('one request at a time, on one connection', async (t) => {
   assert.ok(answers.every((answer) => 'serial_number' in answer));
   assert.equal((await sim.state()).max_in_flight, 1);
   transport.close(); // the next request opens a new connection
-  assert.equal((await transport.request(...INFO)).deviceMode, '4F');
+  assert.equal((await transport.request(...INFO)).fwVersion, '2.3.0');
 });
 
 test('splitAddress', () => {

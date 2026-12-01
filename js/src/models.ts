@@ -3,19 +3,44 @@
  *
  * Units are SI, with energy in watt-hours: V, A, W, VA, var, Wh, varh, Hz and
  * seconds. Power factor and harmonic distortion are plain ratios. Times are
- * `Date` objects. Channels, phases and tariffs are numbered from 1, as on the
- * device. The Python package returns the same values, with snake_case names.
+ * `Date` objects. Channels, relay groups, phases and tariffs are numbered from
+ * 1, as on the device. The Python package returns the same values, with
+ * snake_case names.
  */
 
-/** Four independent single-phase circuits, or a three-phase circuit whose
- * channels 1 to 3 measure L1 to L3 and channel 4 the neutral, switched together. */
-export const RelayVariant = { FOUR_SINGLE_PHASE: 'four_single_phase', THREE_PHASE: 'three_phase' } as const;
-export type RelayVariant = (typeof RelayVariant)[keyof typeof RelayVariant];
+const MODES = {
+  SCHEDULE: 'schedule',
+  MANUAL_OVERRIDE: 'manual_override',
+  MANAGED: 'managed',
+  SCHEDULE_OVERRIDE: 'schedule_override',
+  LOCAL_CONTROL: 'local_control',
+  TIMETABLE: 'timetable',
+  FAULT: 'fault',
+  UNKNOWN: 'unknown',
+} as const;
 
-/** Who decides whether a channel's relay is on: its timetable, which ignores
- * switch commands, or switch commands (manual). */
-export const RelayMode = { TIMETABLE: 'timetable', MANUAL: 'manual' } as const;
-export type RelayMode = (typeof RelayMode)[keyof typeof RelayMode];
+/**
+ * What drives a relay group. The values are the names the relay uses.
+ *
+ * Modes setMode() can choose (`RelayMode.COMMANDABLE`): SCHEDULE (the relay's
+ * schedule switches the group), MANUAL_OVERRIDE (switch commands switch the
+ * group; choosing it also releases a locked group) and MANAGED (the relay's
+ * demand management switches the group, within the limits it was given;
+ * `modeCause` says why, when it acts).
+ *
+ * Modes the relay only reports: SCHEDULE_OVERRIDE (a switch command on top of
+ * the schedule, until the schedule's next event; only on firmware built for it),
+ * TIMETABLE (the measuring chip's own timetable), LOCAL_CONTROL (someone
+ * switched the group by hand on the panel; locked), FAULT (a protection
+ * tripped, `modeCause` says which; locked) and UNKNOWN (a mode this library
+ * doesn't know, or no channel to read).
+ */
+export type RelayMode = (typeof MODES)[keyof typeof MODES];
+
+export const RelayMode: typeof MODES & { readonly COMMANDABLE: readonly RelayMode[] } = Object.freeze({
+  ...MODES,
+  COMMANDABLE: Object.freeze([MODES.SCHEDULE, MODES.MANUAL_OVERRIDE, MODES.MANAGED] as RelayMode[]),
+});
 
 /** The relay keeps two event logs: system events and power-quality events. */
 export const EventLog = { SYSTEM: 'system', POWER_QUALITY: 'power_quality' } as const;
@@ -43,9 +68,11 @@ export type PowerQualityKind = (typeof PowerQualityKind)[keyof typeof PowerQuali
 export interface RelayInfo {
   /** As printed on the device. */
   readonly serialNumber: string;
-  readonly variant: RelayVariant;
-  /** Version of the measuring firmware. */
+  /** Version of the firmware that runs the network side (the LAN API), or "" if
+   * the relay doesn't say. */
   readonly firmwareVersion: string;
+  /** Version of the measuring chip's firmware. */
+  readonly controllerVersion: string;
   /** Network interfaces the firmware supports: "ethernet", "wifi". */
   readonly interfaces: readonly string[];
   /** Whether requests need the device's passcode. */
@@ -58,11 +85,11 @@ export interface RelayInfo {
 export interface ChannelReading {
   /** 1 to 4. */
   readonly channel: number;
+  /** The relay group the channel is in, 1 to 4. */
+  readonly group: number;
   /** Whether the channel's relay is closed (power flows). */
   readonly relayOn: boolean;
-  /** Timetable or manual, or null if the firmware doesn't say. */
-  readonly mode: RelayMode | null;
-  /** V RMS. On a three-phase relay, channel 4 reads neutral to earth. */
+  /** V RMS. */
   readonly voltage: number;
   /** A RMS. */
   readonly current: number;
@@ -84,24 +111,57 @@ export interface ChannelReading {
   readonly currentThd: number;
 }
 
-/** A relay's live measurements. The device refreshes them every 3 seconds. */
+/**
+ * A relay group: channels whose relays switch together, with one mode. Each
+ * channel is in one group, and a group exists while a channel is in it. An
+ * installer sets the groups up; as the relay leaves the factory, each channel
+ * is a group of its own.
+ */
+export interface RelayGroup {
+  /** 1 to 4. */
+  readonly group: number;
+  /** The channels in the group, in order. */
+  readonly channels: readonly number[];
+  /** Whether the group's relays are on (closed), as the relay reports them. */
+  readonly on: boolean;
+  /** The state a switch command is still moving the relays to, or null when no
+   * command is under way. */
+  readonly pending: boolean | null;
+  /** What drives the group (see RelayMode). */
+  readonly mode: RelayMode;
+  /** Why demand management acted or a protection tripped, as the relay names it
+   * ("demandcontrol", "overvoltage", ...); null otherwise. */
+  readonly modeCause: string | null;
+  /** The mode a mode change is still on its way to, or null. */
+  readonly modePending: RelayMode | null;
+  /** The group takes no command until it is released (FAULT, LOCAL_CONTROL). */
+  readonly locked: boolean;
+  /** The group takes switch commands (MANUAL_OVERRIDE, SCHEDULE_OVERRIDE). */
+  readonly switchable: boolean;
+}
+
+/** A relay's live measurements and the state of its relay groups. The device
+ * refreshes its measurements every 3 seconds. */
 export interface RelayReading {
   /** When the device measured. */
   readonly time: Date;
-  readonly variant: RelayVariant;
   /** True when the measurements are more than 30 seconds old, which points
    * to a fault inside the device. */
   readonly stale: boolean;
   /** The four channels, in order: `channels[0]` is channel 1. */
   readonly channels: readonly ChannelReading[];
-  /** W, the sum over the channels (L1 to L3 on a three-phase relay). */
+  /** The relay groups that exist, in order. */
+  readonly groups: readonly RelayGroup[];
+  /** W, the sum over the four channels. */
   readonly activePower: number;
   /** Wh, summed the same way. */
   readonly energyImported: number;
   /** Wh, summed the same way. */
   readonly energyExported: number;
-  /** A in the neutral (channel 4) of a three-phase relay; null on a four-channel relay. */
-  readonly neutralCurrent: number | null;
+  /** The reading of channel `n` (1 to 4). Throws ChannelError for another number. */
+  channel(n: number): ChannelReading;
+  /** Relay group `n`. Throws GroupError if the group has no channels. */
+  group(n: number): RelayGroup;
 }
 
 /** The spectrum of one channel's voltage and current. Each is 51 numbers:
@@ -211,6 +271,8 @@ export interface PhaseReading {
   readonly current: number | null;
   /** W, negative while exporting. */
   readonly activePower: number | null;
+  /** 0 to 1. */
+  readonly powerFactor: number | null;
 }
 
 /** The energy counters of one tariff (rate), in Wh. */

@@ -16,6 +16,7 @@ import { parseAnswer } from './decode';
 import {
   AuthenticationError,
   DeviceBusyError,
+  DeviceNotReadyError,
   DeviceConnectionError,
   DeviceError,
   IonLanError,
@@ -279,10 +280,11 @@ export function sleep(ms: number): Promise<void> {
 export interface TransportOptions extends ConnectionOptions {
   busyRetries?: number;
   busyDelaySeconds?: number;
+  notReadyDelaySeconds?: number;
 }
 
 /** @internal */
-export type Method = 'GET' | 'POST';
+export type Method = 'GET' | 'POST' | 'PATCH';
 
 /**
  * @internal Requests to one device, one at a time, over HTTP or HTTPS.
@@ -305,6 +307,7 @@ export class Transport {
   private readonly headers: Record<string, string>;
   private readonly busyRetries: number;
   private readonly busyDelayMs: number;
+  private readonly notReadyDelayMs: number;
   private queue: Promise<unknown> = Promise.resolve();
   private agents: { http?: http.Agent; https?: https.Agent } = {};
 
@@ -348,6 +351,8 @@ export class Transport {
     if (options.passcode) this.headers['X-API-Key'] = options.passcode;
     this.busyRetries = Math.max(0, Math.trunc(options.busyRetries ?? 3));
     this.busyDelayMs = (options.busyDelaySeconds ?? 0.25) * 1000;
+    // 0.5, 1 and 2 s: a relay takes a few seconds to start.
+    this.notReadyDelayMs = (options.notReadyDelaySeconds ?? 0.5) * 1000;
   }
 
   /** "https" or "http", or null until the first request finds out. */
@@ -381,8 +386,8 @@ export class Transport {
    * Send one request and return the JSON value the device answered. Each
    * request waits for the ones before it: the devices answer one at a time.
    * Rejects with an IonLanError when the device can't be reached, refuses the
-   * request or answers with an error. A busy device is asked again a few
-   * times, with growing pauses.
+   * request or answers with an error. A busy device, and a relay that is
+   * still starting, are asked again a few times, with growing pauses.
    */
   request(method: Method, path: string, body?: object, timeoutSeconds?: number): Promise<unknown> {
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
@@ -395,15 +400,24 @@ export class Transport {
   private async exchange(method: Method, path: string, data: Buffer | null, timeoutMs: number): Promise<unknown> {
     for (let attempt = 0; ; attempt += 1) {
       const answer = await this.send(method, path, data, timeoutMs);
+      let delayMs: number;
       try {
         return this.parse(answer, path);
       } catch (error) {
         if (!(error instanceof DeviceBusyError)) throw error;
+        const starting = error instanceof DeviceNotReadyError; // the relay routes answer 503 for a while
         if (attempt >= this.busyRetries) {
+          if (starting) {
+            throw new DeviceNotReadyError(
+              `The relay was still starting after ${attempt + 1} tries: it hasn't read its relays since it ` +
+                'powered up. Try again in a few seconds.',
+            );
+          }
           throw new DeviceBusyError(`The device was still busy after ${attempt + 1} tries.`);
         }
+        delayMs = (starting ? this.notReadyDelayMs : this.busyDelayMs) * 2 ** attempt;
       }
-      await sleep(this.busyDelayMs * 2 ** attempt);
+      await sleep(delayMs);
     }
   }
 

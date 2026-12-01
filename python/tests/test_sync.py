@@ -15,11 +15,11 @@ import pytest
 from ion_lan import (
     HANblue,
     NoDataError,
+    NotSupportedError,
     PowerQualityEvent,
     RelayMode,
-    RelayVariant,
+    RelayModeError,
     SmartRelay,
-    TimetableModeError,
 )
 
 ion_sim = pytest.importorskip("ion_sim", reason="needs the repository's simulator/ folder")
@@ -51,16 +51,19 @@ def first(stream: Iterator[Any], count: int) -> List[Any]:
 
 def test_reads_and_commands(simulate: Simulate) -> None:
     with relay_for(simulate(device())) as relay:
-        assert relay.variant() is RelayVariant.FOUR_SINGLE_PHASE
+        assert [g.group for g in relay.read_groups()] == [1, 2, 3, 4]
         assert relay.info().serial_number == "SIM00001"
         assert relay.url.startswith("http://127.0.0.1:")
-        with pytest.raises(TimetableModeError):
+        with pytest.raises(RelayModeError):
             relay.turn_on(3)
-        relay.set_mode(RelayMode.MANUAL, 3, 4)
+        reading = relay.set_mode(RelayMode.MANUAL_OVERRIDE, 3, 4)
+        assert [g.mode for g in reading.groups[2:]] == [RelayMode.MANUAL_OVERRIDE] * 2
         assert relay.turn_on(3).channel(3).relay_on is True
         reading = relay.switch({3: False, 4: True})
         assert [c.relay_on for c in reading.channels] == [True, True, False, True]
-        assert relay.turn_off(4).channel(4).relay_on is False
+        assert relay.turn_off(4).group(4).on is False
+        with pytest.raises(NotSupportedError):
+            relay.https_certificate()
 
 
 def test_streams_are_plain_iterators(simulate: Simulate) -> None:

@@ -41,7 +41,7 @@ test('a relay monitor emits readings, events and relay changes until it stops', 
   const monitor = relay.monitor({ intervalSeconds: TICK, start: AFTER_BOOT });
   const seen = record(monitor, ['reading', 'event', 'relayChanged', 'error']);
   await until(() => seen.reading.length >= 2);
-  await relay.setMode(RelayMode.MANUAL, 3);
+  await relay.setMode(RelayMode.MANUAL_OVERRIDE, 3);
   await relay.turnOn(3);
   await sim.control({ pq_event: { channel: 2, type: 'DIP' } });
   await until(() => seen.event.length >= 2);

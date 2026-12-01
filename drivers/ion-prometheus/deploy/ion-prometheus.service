@@ -1,0 +1,44 @@
+# An example systemd unit for ion-prometheus, for the installation the README describes:
+# the exporter in /opt/ion-prometheus/venv, its configuration in /etc/ion-prometheus/config.ini,
+# and a system user of its own. Copy it to /etc/systemd/system/, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ion-prometheus
+
+[Unit]
+Description=Prometheus exporter for iON Smart Relays and HANblue meter readers
+Documentation=https://github.com/ionelectricity/ion-prometheus
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ion-prometheus
+Group=ion-prometheus
+ExecStart=/opt/ion-prometheus/venv/bin/ion-prometheus /etc/ion-prometheus/config.ini
+Restart=on-failure
+RestartSec=10s
+# Exit status 2 is a configuration that can't be used: starting again won't help.
+RestartPreventExitStatus=2
+
+# The exporter only reads its configuration and talks to the network.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

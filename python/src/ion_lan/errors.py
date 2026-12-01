@@ -28,6 +28,11 @@ class DeviceBusyError(IonLanError):
     """The device was still busy after a few retries."""
 
 
+class DeviceNotReadyError(DeviceBusyError):
+    """The relay is still starting: it hasn't read its relays since it powered
+    up. It was asked again a few times; try again in a few seconds."""
+
+
 class NoDataError(IonLanError):
     """The device has no data for this request yet."""
 
@@ -36,39 +41,52 @@ class DeviceError(IonLanError):
     """The device reported an error, sent an answer this library can't read,
     or isn't the kind of device the client is for."""
 
-    # Private: the error code and message in the device's answer, when it sent them.
+    # Private: the error code and message in the device's answer, when it sent them,
+    # and the answer's HTTP status.
     _reported: Tuple[Optional[str], Optional[str]] = (None, None)
+    _status: Optional[int] = None
+
+
+class NotSupportedError(IonLanError):
+    """The relay's firmware doesn't offer this over the local network yet."""
 
 
 class ChannelError(IonLanError, ValueError):
-    """A channel number that doesn't exist, or that the relay's variant
-    doesn't allow."""
+    """A channel number that doesn't exist: channels are numbered 1 to 4."""
 
 
-class TimetableModeError(IonLanError):
-    """The relay would ignore a switch command because the channels follow
-    their timetable. Put them in manual mode first with set_mode()."""
+class GroupError(IonLanError, ValueError):
+    """A relay group that doesn't exist: groups are numbered 1 to 4, and a
+    group exists while at least one channel is in it."""
 
-    def __init__(self, channels: Iterable[int]) -> None:
-        self.channels: Tuple[int, ...] = tuple(channels)
-        names = ", ".join(str(c) for c in self.channels)
-        plural = "s" if len(self.channels) > 1 else ""
-        super().__init__(
-            f"Channel{plural} {names} follow{'' if plural else 's'} the timetable, so the relay would "
-            "ignore this command. Switch to manual mode first: set_mode(RelayMode.MANUAL, ...)."
-        )
+
+class RelayModeError(IonLanError):
+    """The groups' modes don't allow the command: a group that follows its
+    schedule or demand management ignores switch commands, for example, and
+    the relay refuses some mode changes. Nothing was sent, or the relay
+    refused it. `groups` are the groups concerned."""
+
+    def __init__(self, message: str, groups: Iterable[int] = ()) -> None:
+        self.groups: Tuple[int, ...] = tuple(groups)
+        super().__init__(message)
 
     def __reduce__(self) -> Any:
-        return (type(self), (self.channels,))
+        return (type(self), (str(self), self.groups))
+
+
+class RelayLockedError(RelayModeError):
+    """A group is locked: a protection tripped (fault), or someone switched it
+    by hand on the panel (local control). It takes no command until it is
+    released with set_mode(RelayMode.MANUAL_OVERRIDE, group)."""
 
 
 class CommandTimeoutError(IonLanError):
     """The relay accepted a command but didn't report the change in time.
-    A channel tripped by its protection, for example, stays off."""
+    `groups` are the groups that didn't get there."""
 
-    def __init__(self, message: str, channels: Iterable[int] = ()) -> None:
-        self.channels: Tuple[int, ...] = tuple(channels)
+    def __init__(self, message: str, groups: Iterable[int] = ()) -> None:
+        self.groups: Tuple[int, ...] = tuple(groups)
         super().__init__(message)
 
     def __reduce__(self) -> Any:
-        return (type(self), (str(self), self.channels))
+        return (type(self), (str(self), self.groups))

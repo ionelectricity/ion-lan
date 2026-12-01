@@ -33,7 +33,7 @@ def free_port() -> int:
 async def test_plain_http(simulate: Simulate) -> None:
     server = simulate()
     async with Transport(HOST, port=server.port, https=False) as transport:
-        assert (await transport.request(*INFO))["deviceMode"] == "4F"
+        assert (await transport.request(*INFO))["fwVersion"] == "2.3.0"
         assert transport.url == f"http://{HOST}:{server.port}"
 
 
@@ -71,7 +71,7 @@ async def test_untrusted_certificate_is_an_error_not_a_fallback(simulate: Simula
 async def test_verification_can_be_turned_off(simulate: Simulate) -> None:
     server = simulate(tls=True)
     async with Transport(HOST, port=server.port, verify=False) as transport:
-        assert (await transport.request(*INFO))["deviceMode"] == "4F"
+        assert (await transport.request(*INFO))["fwVersion"] == "2.3.0"
 
 
 @pytest.mark.anyio
@@ -203,7 +203,7 @@ def test_works_across_event_loops(simulate: Simulate) -> None:
     server = simulate()
     transport = Transport(HOST, port=server.port, https=False)
     for _ in range(2):  # asyncio.run() makes a new event loop each time
-        assert asyncio.run(transport.request(*INFO))["deviceMode"] == "4F"
+        assert asyncio.run(transport.request(*INFO))["fwVersion"] == "2.3.0"
     asyncio.run(transport.aclose())
 
 

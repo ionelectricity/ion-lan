@@ -7,9 +7,9 @@
         "dcp": {"onOff": true},
         "total": {"activePower": 3802000, "apparentPower": 4117500, "reactivePower": 1580696, "activeCurrent": 17800, "powerFactor": 9230, "cumulativeEnergyImported": 4339000000, "cumulativeEnergyExported": 15000000, "reactiveEnergyImported": 310125000, "reactiveEnergyExported": 95000000},
         "phases": {
-          "l1": {"voltage": 230100, "activeCurrent": 6100, "activePower": 1305000},
-          "l2": {"voltage": 232700, "activeCurrent": 5900, "activePower": 1276000},
-          "l3": {"voltage": 231200, "activeCurrent": 5800, "activePower": 1221000}
+          "l1": {"voltage": 230100, "activeCurrent": 6100, "activePower": 1305000, "powerFactor": 9310},
+          "l2": {"voltage": 232700, "activeCurrent": 5900, "activePower": 1276000, "powerFactor": 9420},
+          "l3": {"voltage": 231200, "activeCurrent": 5800, "activePower": 1221000, "powerFactor": 9150}
         },
         "tariffs": {
           "activeTariff": 2,
@@ -28,9 +28,9 @@
         "frequency": null, "neutral_current": null,
         "energy_imported": 4339000.0, "energy_exported": 15000.0, "reactive_energy_imported": 310125.0, "reactive_energy_exported": 95000.0,
         "phases": [
-          {"phase": 1, "voltage": 230.1, "current": 6.1, "active_power": 1305.0},
-          {"phase": 2, "voltage": 232.7, "current": 5.9, "active_power": 1276.0},
-          {"phase": 3, "voltage": 231.2, "current": 5.8, "active_power": 1221.0}
+          {"phase": 1, "voltage": 230.1, "current": 6.1, "active_power": 1305.0, "power_factor": 0.931},
+          {"phase": 2, "voltage": 232.7, "current": 5.9, "active_power": 1276.0, "power_factor": 0.942},
+          {"phase": 3, "voltage": 231.2, "current": 5.8, "active_power": 1221.0, "power_factor": 0.915}
         ],
         "active_tariff": 2,
         "tariffs": [
@@ -48,7 +48,7 @@
       "snapshot": {
         "time": 1793383560,
         "total": {"activePower": -1450000, "activeCurrent": 6300, "powerFactor": 9990, "cumulativeEnergyImported": 812000000, "cumulativeEnergyExported": 97340000},
-        "phases": {"l1": {"voltage": 236400, "activeCurrent": 6300, "activePower": -1450000}},
+        "phases": {"l1": {"voltage": 236400, "activeCurrent": 6300, "activePower": -1450000, "powerFactor": 9870}},
         "tariffs": {"t1": {"imported": 512000000, "exported": 97340000}, "t2": {"imported": 300000000}}
       },
       "expected": {
@@ -57,7 +57,7 @@
         "active_power": -1450.0, "reactive_power": null, "apparent_power": null, "current": 6.3, "power_factor": 0.999,
         "frequency": null, "neutral_current": null,
         "energy_imported": 812000.0, "energy_exported": 97340.0, "reactive_energy_imported": null, "reactive_energy_exported": null,
-        "phases": [{"phase": 1, "voltage": 236.4, "current": 6.3, "active_power": -1450.0}],
+        "phases": [{"phase": 1, "voltage": 236.4, "current": 6.3, "active_power": -1450.0, "power_factor": 0.987}],
         "active_tariff": null,
         "tariffs": [
           {"tariff": 1, "energy_imported": 512000.0, "energy_exported": 97340.0},
@@ -79,7 +79,7 @@
         "active_power": 0.0, "reactive_power": null, "apparent_power": null, "current": null, "power_factor": null,
         "frequency": 49.998, "neutral_current": 0.12,
         "energy_imported": 1.0, "energy_exported": null, "reactive_energy_imported": null, "reactive_energy_exported": null,
-        "phases": [{"phase": 2, "voltage": 0.0, "current": 0.0, "active_power": 0.0}],
+        "phases": [{"phase": 2, "voltage": 0.0, "current": 0.0, "active_power": 0.0, "power_factor": null}],
         "active_tariff": null,
         "tariffs": []
       }

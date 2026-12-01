@@ -22,6 +22,10 @@ export class AuthenticationError extends IonLanError {}
 /** The device was still busy after a few retries. */
 export class DeviceBusyError extends IonLanError {}
 
+/** The relay is still starting: it hasn't read its relays since it powered up.
+ * It was asked again a few times; try again in a few seconds. */
+export class DeviceNotReadyError extends DeviceBusyError {}
+
 /** The device has no data for this request yet. */
 export class NoDataError extends IonLanError {}
 
@@ -30,43 +34,50 @@ export class NoDataError extends IonLanError {}
 export class DeviceError extends IonLanError {
   /** @internal The error code and message in the device's answer, when it sent them. */
   reported: { code: string | null; message: string | null } = { code: null, message: null };
+  /** @internal The answer's HTTP status, when the device answered. */
+  status: number | null = null;
 }
 
-/** A channel number that doesn't exist, or that the relay's variant doesn't allow. */
+/** The relay's firmware doesn't offer this over the local network yet. */
+export class NotSupportedError extends IonLanError {}
+
+/** A channel number that doesn't exist: channels are numbered 1 to 4. */
 export class ChannelError extends IonLanError {}
 
-function names(channels: readonly number[]): string {
-  const plural = channels.length > 1 ? 's' : '';
-  return `Channel${plural} ${channels.join(', ')}`;
-}
+/** A relay group that doesn't exist: groups are numbered 1 to 4, and a group
+ * exists while at least one channel is in it. */
+export class GroupError extends IonLanError {}
 
-/** The relay would ignore a switch command because the channels follow their
- * timetable. Put them in manual mode first with setMode('manual', ...). */
-export class TimetableModeError extends IonLanError {
-  /** The channels that follow their timetable. */
-  readonly channels: readonly number[];
+/** The groups' modes don't allow the command: a group that follows its schedule
+ * or demand management ignores switch commands, for example, and the relay
+ * refuses some mode changes. Nothing was sent, or the relay refused it. */
+export class RelayModeError extends IonLanError {
+  /** The groups concerned. */
+  readonly groups: readonly number[];
 
-  constructor(channels: readonly number[]) {
-    const verb = channels.length > 1 ? 'follow' : 'follows';
-    super(
-      `${names(channels)} ${verb} the timetable, so the relay would ignore this command. ` +
-        `Switch to manual mode first: setMode('manual', ...).`,
-    );
-    this.channels = Object.freeze([...channels]);
-  }
-}
-
-/** The relay accepted a command but didn't report the change in time. A
- * channel tripped by its protection, for example, stays off. */
-export class CommandTimeoutError extends IonLanError {
-  /** The channels that didn't switch. */
-  readonly channels: readonly number[];
-
-  constructor(message: string, channels: readonly number[] = []) {
+  constructor(message: string, groups: readonly number[] = []) {
     super(message);
-    this.channels = Object.freeze([...channels]);
+    this.groups = Object.freeze([...groups]);
   }
 }
 
-/** @internal "Channel 2" or "Channels 1, 3", for messages. */
-export const channelNames = names;
+/** A group is locked: a protection tripped (fault), or someone switched it by
+ * hand on the panel (local control). It takes no command until it is released
+ * with setMode(RelayMode.MANUAL_OVERRIDE, group). */
+export class RelayLockedError extends RelayModeError {}
+
+/** The relay accepted a command but didn't report the change in time. */
+export class CommandTimeoutError extends IonLanError {
+  /** The groups that didn't get there. */
+  readonly groups: readonly number[];
+
+  constructor(message: string, groups: readonly number[] = []) {
+    super(message);
+    this.groups = Object.freeze([...groups]);
+  }
+}
+
+/** @internal "Group 2" or "Groups 1, 3", for messages. */
+export function groupNames(groups: readonly number[]): string {
+  return `Group${groups.length > 1 ? 's' : ''} ${groups.join(', ')}`;
+}

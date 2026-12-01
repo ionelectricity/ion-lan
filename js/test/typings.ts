@@ -1,7 +1,17 @@
 // Not run: compiled by `npm run check-types` against the built typings in dist/, to check
 // that they work as the README shows, and refuse what they should (the @ts-expect-error lines).
 
-import { HANblue, IonLanError, RelayMode, SmartRelay, TimetableModeError, version } from '@ionelectricity/lan';
+import {
+  HANblue,
+  IonLanError,
+  NotSupportedError,
+  RelayLockedError,
+  RelayMode,
+  RelayModeError,
+  SmartRelay,
+  discover,
+  version,
+} from '@ionelectricity/lan';
 import type {
   ChannelHarmonics,
   EventCursor,
@@ -9,6 +19,7 @@ import type {
   MeterReading,
   Monitor,
   RelayEvent,
+  RelayGroup,
   RelayHarmonics,
   RelayInfo,
   RelayMonitorEvents,
@@ -31,25 +42,46 @@ export async function relayUsage(saved?: EventCursor): Promise<void> {
   const spectrum: ChannelHarmonics | undefined = harmonics.channels[0];
   const fundamental: number | undefined = spectrum?.voltage[1];
   void [harmonics.stale, fundamental];
-  const power: number = reading.channels[0].activePower;
-  const neutral: number | null = reading.neutralCurrent;
+  const power: number = reading.channel(1).activePower;
+  const group: RelayGroup = reading.group(1);
+  const channels: readonly number[] = group.channels;
+  const cause: string | null = group.modeCause;
+  const pending: RelayMode | null = group.modePending;
+  const flags: [boolean, boolean, boolean | null] = [group.locked, group.switchable, group.pending];
+  const groups: RelayGroup[] = await relay.readGroups();
+  const commandable: readonly RelayMode[] = RelayMode.COMMANDABLE;
+  void [channels, cause, pending, flags, groups, commandable, reading.channels[0]?.group];
 
-  await relay.setMode(RelayMode.MANUAL, 2);
-  await relay.setMode('manual', [1, 3]);
+  const after: RelayReading = await relay.setMode(RelayMode.MANUAL_OVERRIDE, 2);
+  await relay.setMode('schedule', [1, 3], { timeoutSeconds: 5 });
+  await relay.setMode(RelayMode.MANAGED);
   await relay.turnOn(2);
   await relay.turnOff([1, 3], { timeoutSeconds: 5 });
-  await relay.switch({ 1: true, 4: false });
+  await relay.switch({ 1: true, 2: false });
   await relay.switch(new Map([[2, false]]));
   try {
     await relay.turnOn();
   } catch (error) {
-    if (error instanceof TimetableModeError) {
-      const channels: readonly number[] = error.channels;
-      console.log(channels);
+    if (error instanceof RelayLockedError) {
+      await relay.setMode(RelayMode.MANUAL_OVERRIDE, [...error.groups]); // the release
+    } else if (error instanceof RelayModeError) {
+      const named: readonly number[] = error.groups;
+      console.log(named);
     } else if (error instanceof IonLanError) {
       console.log(error.message);
     }
   }
+  try {
+    await relay.uploadHttpsCertificate('cert.pem', 'key.pem', 'ca.pem');
+    await relay.uploadMqttCertificate(Buffer.from('cert'), Buffer.from('key'));
+    await relay.httpsCertificate();
+    await relay.resetHttpsCertificate();
+    const found: Array<SmartRelay | HANblue> = await discover({ timeoutSeconds: 2 });
+    console.log(found.length);
+  } catch (error) {
+    console.log(error instanceof NotSupportedError);
+  }
+  void after;
 
   for await (const latest of relay.watch({ intervalSeconds: 5 })) {
     const time: Date = latest.time;
@@ -83,13 +115,15 @@ export async function relayUsage(saved?: EventCursor): Promise<void> {
   await monitor.stop();
   relay.close();
 
-  // @ts-expect-error: the mode is 'manual' or 'timetable'
+  // @ts-expect-error: there is no such mode
   await relay.setMode('automatic');
+  // @ts-expect-error: a reading has no variant any more
+  console.log(reading.variant);
   // @ts-expect-error: a passcode is a string, so its leading zeros are kept
   new SmartRelay('10.0.0.2', { passcode: 1234567 });
   // @ts-expect-error: the wire protocol is private
   relay.call(['GET', '/api/deviceInfo', undefined]);
-  console.log(serial, power, neutral, version.length);
+  console.log(serial, power, version.length);
 }
 
 export async function hanblueUsage(): Promise<void> {

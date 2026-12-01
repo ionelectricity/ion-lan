@@ -20,7 +20,7 @@ from ion_lan import (
     RelayChange,
     RelayChanged,
     RelayMode,
-    _v1,
+    _wire,
 )
 
 ion_sim = pytest.importorskip("ion_sim", reason="needs the repository's simulator/ folder")
@@ -91,7 +91,7 @@ async def test_watch_repeats_stale_readings(simulate: Simulate) -> None:
 async def test_watch_rides_out_an_outage(simulate: Simulate, caplog: pytest.LogCaptureFixture) -> None:
     server = simulate(device())
     async with connect(server) as relay:
-        await relay.variant()  # asked once, before the outage
+        await relay.read()  # the group map is read once, before the outage
         server.device.control({"drop": 2})  # the next reading fails, and so does its retry
         with caplog.at_level(logging.INFO, logger="ion_lan"):
             stream = relay.watch(TICK)
@@ -105,7 +105,7 @@ async def test_watch_rides_out_an_outage(simulate: Simulate, caplog: pytest.LogC
 async def test_streams_without_retry_raise(simulate: Simulate) -> None:
     server = simulate(device())
     async with connect(server) as relay:
-        await relay.variant()
+        await relay.read()
         for stream in (relay.watch(TICK, retry=False), relay.events(interval=TICK, retry=False)):
             server.device.control({"drop": 2})
             with pytest.raises(DeviceConnectionError):
@@ -144,7 +144,7 @@ async def test_events_from_now_on(simulate: Simulate) -> None:
 async def test_events_from_both_logs_in_order_and_resumable(simulate: Simulate) -> None:
     server = simulate(device())
     async with connect(server) as relay:
-        await relay.set_mode(RelayMode.MANUAL, 3)
+        await relay.set_mode(RelayMode.MANUAL_OVERRIDE, 3)
         interruption = {"channel": 1, "type": "INTERRUPT", "duration": 1500, "value": 0.0}
         server.device.control({"pq_event": interruption})
         await asyncio.sleep(0.02)
@@ -210,7 +210,7 @@ async def test_unreadable_records_are_skipped(simulate: Simulate, caplog: pytest
 async def test_overwritten_records_are_reported(
     simulate: Simulate, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(_v1.LOG_SIZE, _v1.POWER_QUALITY_LOG, 4)  # a small log, so it wraps around
+    monkeypatch.setitem(_wire.LOG_SIZE, _wire.POWER_QUALITY_LOG, 4)  # a small log, so it wraps around
     server = simulate(device())
     server.device.control({"log_sizes": {"EVEPQI": 4}, "pq_burst": 10})
     async with connect(server) as relay:

@@ -14,7 +14,6 @@ from typing import Any, List
 import pytest
 
 from ion_lan import _decode, errors
-from ion_lan.models import RelayVariant
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
@@ -56,10 +55,22 @@ def test_relay_info(case: Any) -> None:
     assert_same(info.to_dict(), case["expected"])
 
 
+def decode_reading(case: Any) -> Any:
+    groups = _decode.group_map(case["groups"])
+    return _decode.relay_reading(case["page"], groups, case["relays"], case["modes"])
+
+
 @pytest.mark.parametrize("case", cases("relay-readings.json"))
 def test_relay_reading(case: Any) -> None:
-    reading = _decode.relay_reading(case["page"], RelayVariant(case["variant"]))
+    if "expected_error" in case:
+        with pytest.raises(errors.IonLanError) as raised:
+            decode_reading(case)
+        assert type(raised.value).__name__ == case["expected_error"]
+        return
+    reading = decode_reading(case)
     assert_same(reading.to_dict(), case["expected"])
+    groups = _decode.relay_groups(_decode.group_map(case["groups"]), case["relays"], case["modes"])
+    assert [g.to_dict() for g in groups] == [g.to_dict() for g in reading.groups]
 
 
 @pytest.mark.parametrize("case", cases("relay-harmonics.json"))

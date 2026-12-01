@@ -77,13 +77,16 @@ function call(sim, method, route, body) {
 
 /**
  * Start a simulated device and wait until it listens. Options: device ("relay" or "hanblue"),
- * variant, passcode, phases, refresh, applyDelay (seconds), tls (HTTPS), mtls (HTTPS that
+ * groups (the group of each channel, such as [1, 1, 1, 2]), timetableOverrides, notReady
+ * (seconds of 503 answers), passcode, phases, refresh, applyDelay (seconds), tls (HTTPS), mtls (HTTPS that
  * requires a client certificate), tls13. The result has url, port, control(actions), state()
  * and stop().
  */
 async function simulate(options = {}) {
   const args = [path.join(ROOT, 'simulator', 'ion_sim.py'), options.device ?? 'relay'];
-  if (options.variant) args.push('--variant', options.variant);
+  if (options.groups) args.push('--groups', options.groups.join(','));
+  if (options.timetableOverrides) args.push('--timetable-overrides');
+  if (options.notReady !== undefined) args.push('--not-ready', String(options.notReady));
   if (options.passcode) args.push('--passcode', options.passcode);
   if (options.phases) args.push('--phases', String(options.phases));
   if (options.refresh !== undefined) args.push('--refresh', String(options.refresh));

@@ -1,4 +1,4 @@
-# Tests both packages against the simulator, on every Python and Node.js version they support.
+# Tests the packages against the simulator, on every Python, Node.js and Go version they support.
 name: CI
 
 on:
@@ -16,7 +16,8 @@ concurrency:
 jobs:
   python:
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # setup-python has no Python 3.9 (past its end of life) for the newest Ubuntu image.
+    runs-on: ${{ matrix.python == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -57,6 +58,36 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm test
+
+  go:
+    name: Go ${{ matrix.go }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.23", oldstable, stable]
+    defaults:
+      run:
+        working-directory: go
+    env:
+      IONLAN_NEED_SIMULATOR: "1" # fail the tests that need the simulator instead of skipping them
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7 # the tests start the Python simulator
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false # the module has no dependencies, so no go.sum to key a cache on
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
+      - run: go vet ./...
+      - run: go test -race ./...
 
   lint:
     name: Lint
